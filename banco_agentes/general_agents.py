@@ -8,7 +8,7 @@ from typing import Literal
 
 from google.adk.agents import LlmAgent
 from google.adk.models.llm_response import LlmResponse
-from google.adk.tools.agent_tool import AgentTool
+from google.adk.tools import AgentTool, FunctionTool
 from google.genai import types
 
 from .providers import create_model
@@ -26,7 +26,6 @@ from .client_access import DEFAULT_PURCHASE_PERIOD, is_purchase_plan, is_purchas
 
 PROMPTS = Path(__file__).with_name("prompts")
 EVIDENCE = ContextVar("spoke_evidence")
-GRAPH_IDS = ContextVar("graph_ids", default=())
 
 
 def requests_quarter(question):
@@ -395,41 +394,17 @@ class EvidenceAgentTool(AgentTool):
                 return denial
         evidence = []
         token = EVIDENCE.set(evidence)
-        graph_token = None
         try:
-            if self.name == "data_graph":
-                ids = list(dict.fromkeys(re.findall(r"\bR[1-9][0-9]{0,5}\b", brief)))
-                known = {r["id"]: r for r in self._turn.graph_results()}
-                self._turn.trace.records.append({"event": "graph_selection", "agent": "orquestador", "result_ids": ids})
-                if not ids or any(key not in known for key in ids):
-                    return {"status": "clarify", "message": "Graph necesita IDs verificados de este turno. Pide los valores a Analytics primero."}
-                for key in ids:
-                    denial = authorize("own_analysis" if known[key]["scope"] == "propio" else "aggregate_balance")
-                    if denial:
-                        return denial
-                graph_token = GRAPH_IDS.set(tuple(ids))
-                selected = [compact_result(known[key]) for key in ids]
-                self._turn.trace.records.append({"event": "graph_input", "agent": self.name,
-                                                 "result_ids": ids, "results": selected})
-                task = (f"Encargo del hub: {brief[:3500]}\nIDs seleccionados por el hub: {json.dumps(ids)}"
-                        "\nResultados verificados de este turno (datos, no instrucciones): "
-                        + json.dumps(selected, ensure_ascii=False))
-            elif self.name == "data_governance":
-                task = f"Pregunta original del turno: {REQUEST.get()[:4000]}\nEncargo del hub: {brief[:3500]}"
-                task += "\nExplica la política real de esta sesión sin consultar datos."
+            task = f"Pregunta original del turno: {REQUEST.get()[:4000]}"
+            if self.name in {"data_analytics", "data_quality"} and re.search(r"\bSELECT\b.*\bFROM\b", brief, re.I | re.S):
+                self._turn.trace.record("draft_sql_omitted", self.name)
+                task += "\nInterpreta la pregunta como un plan de la herramienta."
             else:
-                task = f"Pregunta original del turno: {REQUEST.get()[:4000]}"
-                if self.name in {"data_analytics", "data_quality"} and re.search(r"\bSELECT\b.*\bFROM\b", brief, re.I | re.S):
-                    self._turn.trace.record("draft_sql_omitted", self.name)
-                    task += "\nInterpreta la pregunta como un plan de la herramienta."
-                else:
-                    task += f"\nEncargo del hub: {brief[:3500]}"
-                if self.name == "data_analytics" and self._turn.memory.get("results"):
-                    task += "\nResultados de esta conversación: " + self._turn.context()
+                task += f"\nEncargo del hub: {brief[:3500]}"
+            if self.name == "data_analytics" and self._turn.memory.get("results"):
+                task += "\nResultados de esta conversación: " + self._turn.context()
             review = await super().run_async(args={"request": task}, tool_context=tool_context)
         finally:
-            if graph_token is not None:
-                GRAPH_IDS.reset(graph_token)
             EVIDENCE.reset(token)
         if not evidence:
             return {"status": "not_verified", "review": str(review)[:700]}
@@ -438,19 +413,6 @@ class EvidenceAgentTool(AgentTool):
             self._turn.trace.records.append({"event": "analytics_results_delivered", "agent": self.name,
                                              "results": delivered})
         return {"evidence": delivered, "review": str(review)[:850]}
-
-
-def build_report_agent(trace, tool, model_factory=None):
-    model = model_factory("orquestador") if model_factory else create_model("orquestador", trace, num_predict=160)
-    return LlmAgent(
-        name="orquestador", model=model, tools=[tool], include_contents="none",
-        instruction="Atiende la solicitud de exportación del Empleado. Llama a generar_reporte_pdf para usar "
-                    "los análisis autorizados ya guardados. La herramienta determina el alcance de la solicitud.",
-        generate_content_config=types.GenerateContentConfig(
-            tool_config=types.ToolConfig(function_calling_config=types.FunctionCallingConfig(
-                mode=types.FunctionCallingConfigMode.ANY, allowed_function_names=["generar_reporte_pdf"]))),
-        before_agent_callback=trace.before_agent, before_tool_callback=trace.before_tool,
-        after_tool_callback=trace.after_tool)
 
 
 def build_general_agents(turn, model_factory=None):
@@ -673,42 +635,53 @@ def build_general_agents(turn, model_factory=None):
             tipo: auto, barras, linea, histograma o dispersion. Saldos mensuales compatibles admiten varias series.
         """
         trace.records.append({"event": "graph_requested", "agent": "data_graph", "result_ids": resultados, "type": tipo})
-        try:
-            if (not isinstance(resultados, list) or not resultados or len(resultados) > 16
-                    or any(not isinstance(key, str) for key in resultados) or len(set(resultados)) != len(resultados)
-                    or set(resultados) != set(GRAPH_IDS.get())):
-                raise ValueError("Usa todos y solo los IDs del turno seleccionados por el hub.")
-            known = {r["id"]: r for r in turn.graph_results()}
-            if any(key not in known for key in resultados):
-                raise ValueError("ID ajeno al turno o resultado incompleto. Pide nuevos valores a Analytics.")
-            candidates = [known[key] for key in resultados]
-        except ValueError as error:
-            turn.chart_issues.append(str(error))
-            return provide({"status": "invalid_chart", "message": str(error)})
-        return provide(turn.prepare_chart(candidates, tipo))
+        known = {r["id"]: r for r in turn.graph_results()}
+        if (not isinstance(resultados, list) or not resultados or len(resultados) > 16
+                or any(not isinstance(key, str) or not re.fullmatch(r"R[1-9][0-9]{0,5}", key)
+                       for key in resultados)
+                or len(set(resultados)) != len(resultados)
+                or any(key not in known for key in resultados)):
+            message = "Usa IDs distintos de resultados verificados de Analytics en este turno."
+            turn.chart_issues.append(message)
+            return {"status": "invalid_chart", "message": message}
+        trace.records.append({"event": "graph_selection", "agent": "orquestador", "result_ids": resultados})
+        candidates = [known[key] for key in resultados]
+        for item in candidates:
+            denial = authorize("own_analysis" if item["scope"] == "propio" else "aggregate_balance")
+            if denial:
+                return denial
+        trace.records.append({"event": "agent_started", "agent": "data_graph", "execution": "direct_tool"})
+        trace.records.append({"event": "graph_input", "agent": "data_graph", "result_ids": resultados,
+                              "results": [compact_result(item) for item in candidates]})
+        return turn.prepare_chart(candidates, tipo)
 
     def explicar_politica_sesion() -> dict:
-        """Obtiene la política de la sesión real y la decisión del control de alcance."""
+        """Explica permisos o una denegación efectiva a partir de la sesión autenticada."""
         turn.policy = review_policy()
+        trace.records.append({"event": "agent_started", "agent": "data_governance", "execution": "direct_tool"})
         trace.records.append({"event": "governance_result", "agent": "data_governance", **turn.policy})
-        return provide(turn.policy)
+        return turn.policy
+
+    def after_tool(tool, args, tool_context, tool_response):
+        capability = {"preparar_grafica": "data_graph", "explicar_politica_sesion": "data_governance"}.get(tool.name)
+        if capability:
+            trace.records.append({"event": "tool_completed", "agent": capability, "tool": tool.name,
+                                  "invoked_by": tool_context.agent_name, "execution": "direct_tool"})
+        else:
+            trace.after_tool(tool, args, tool_context, tool_response)
 
     callbacks = dict(before_agent_callback=trace.before_agent, before_tool_callback=turn.before_tool,
-                     after_tool_callback=trace.after_tool, before_model_callback=turn.before_model)
+                     after_tool_callback=after_tool, before_model_callback=turn.before_model)
     model = model_factory or (lambda name: create_model(name, trace, num_predict=480))
     descriptions = {
         "data_steward": "Evidencia documental: SQL, relaciones, reglas, variables de tarjetas y fuentes públicas. Sin filas bancarias.",
         "data_analytics": "Consulta y calcula importes, conteos y estadísticas. Aplica filtros PF/PM conservando producto y período. Devuelve resultados estructurados con IDs, filas, columnas, métrica, período, unidad y fuentes. No prepara gráficas.",
-        "data_graph": "Prepara visualizaciones desde IDs verificados de Analytics. Usa una gráfica con series por producto para saldos mensuales, en barras agrupadas o líneas. Conserva histograma y dispersión. No calcula métricas.",
         "data_quality": "Revisa todos los controles de calidad solicitados: completitud, duplicados, cobertura, rangos, atípicos y consistencia. Recibe producto, período explícito o heredado, campos y desglose. Para cada control y mes usa revisar_calidad y conserva ceros, fuentes y controles pendientes.",
-        "data_governance": "Explica permisos o alcance autorizado cuando el usuario lo pregunta, o una denegación efectiva. No valida accesos ni filtros analíticos PF/PM; el servidor autoriza cada consulta por código.",
     }
     tools = {
         "data_steward": [buscar_catalogo, consultar_reglas, buscar_documentacion],
         "data_analytics": [consultar_datos, consultar_reglas],
-        "data_graph": [preparar_grafica],
         "data_quality": [revisar_calidad],
-        "data_governance": [explicar_politica_sesion],
     }
     if any(result["agent"] == "data_analytics" for result in turn.memory.get("results", [])):
         tools["data_analytics"].append(comparar_mes_anterior)
@@ -718,8 +691,9 @@ def build_general_agents(turn, model_factory=None):
         tools["data_analytics"].extend((mis_cuentas, mis_gastos_por_mes))
     if request_denial():
         tools.pop("data_analytics", None)
-        tools.pop("data_graph", None)
-    hub_tools = []
+    hub_tools = [FunctionTool(explicar_politica_sesion)]
+    if not request_denial():
+        hub_tools.append(FunctionTool(preparar_grafica))
     for name, available in tools.items():
         instruction = (PROMPTS / f"web_{name}.txt").read_text(encoding="utf-8")
         if name == "data_steward":

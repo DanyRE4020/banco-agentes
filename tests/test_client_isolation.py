@@ -120,25 +120,19 @@ class IsolationModel(BaseLlm):
         if self.agent == "orquestador":
             if response is None:
                 denied = "bloqueó el alcance" in str(llm_request.config.system_instruction)
-                part = call("data_governance" if denied else "data_analytics", request=text)
+                part = call("explicar_politica_sesion") if denied else call("data_analytics", request=text)
             else:
                 evidence = response.response.get("evidence", [])
                 ids = [item["id"] for item in evidence if "id" in item]
                 if response.name == "data_analytics" and ids and "Grafica" in text:
-                    part = call("data_graph", request="Grafica " + ", ".join(ids))
+                    part = call("preparar_grafica", resultados=ids, tipo="barras" if "barras" in text else "linea")
                 else:
-                    if response.name == "data_graph":
-                        ids = evidence[0]["result_ids"]
-                    mode = "grafica" if response.name == "data_graph" else "auto"
+                    if response.name == "preparar_grafica":
+                        ids = response.response["result_ids"]
+                    mode = "grafica" if response.name == "preparar_grafica" else "auto"
                     part = types.Part(text=json.dumps({"presentacion": {"formato": mode, "resultados": ids}, "respuesta": ""}))
         elif response is not None:
             part = types.Part(text="Consulta completada.")
-        elif self.agent == "data_governance":
-            part = call("explicar_politica_sesion")
-        elif self.agent == "data_graph":
-            ids = list(dict.fromkeys(re.findall(r"\bR\d+\b", text)))
-            assert "111.56" not in text and "221.56" not in text
-            part = call("preparar_grafica", resultados=ids, tipo="linea")
         elif "gasté más" in text:
             part = call("mis_gastos_por_mes")
         elif "gastos" in text:
@@ -153,20 +147,13 @@ class IsolationModel(BaseLlm):
 class PurchaseGroupingModel(IsolationModel):
     async def generate_content_async(self, llm_request, stream=False):
         parts = llm_request.contents[-1].parts
-        if self.agent in {"data_analytics", "data_graph"} and not any(p.function_response for p in parts):
-            text = "\n".join(p.text for p in parts if p.text)
-            if self.agent == "data_graph":
-                args = {"resultados": list(dict.fromkeys(re.findall(r"\bR\d+\b", text))),
-                        "tipo": "barras"}
-                name = "preparar_grafica"
-            else:
-                question = text.split("\n", 1)[0]
-                args = ({"agrupar": "trimestre"} if "trimestre" in question or "bloques de tres" in question else
-                        {"agrupar": "anio"} if "anual" in question else
-                        {"periodo": "2026-04/2026-05" if "abril a mayo" in question else "2026-02/2026-06"})
-                name = "mis_gastos_por_mes"
+        if self.agent == "data_analytics" and not any(p.function_response for p in parts):
+            question = "\n".join(p.text for p in parts if p.text).split("\n", 1)[0]
+            args = ({"agrupar": "trimestre"} if "trimestre" in question or "bloques de tres" in question else
+                    {"agrupar": "anio"} if "anual" in question else
+                    {"periodo": "2026-04/2026-05" if "abril a mayo" in question else "2026-02/2026-06"})
             yield LlmResponse(content=types.Content(role="model", parts=[
-                types.Part(function_call=types.FunctionCall(name=name, args=args))]))
+                types.Part(function_call=types.FunctionCall(name="mis_gastos_por_mes", args=args))]))
             return
         async for reply in super().generate_content_async(llm_request, stream):
             yield reply

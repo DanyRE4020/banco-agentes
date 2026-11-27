@@ -8,7 +8,6 @@ from decimal import Decimal
 from uuid import uuid4
 
 from google.adk.models.llm_request import LlmRequest
-from google.adk.tools.tool_context import ToolContext
 from google.genai import types
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -311,26 +310,19 @@ async def compose(analyses, trace):
             client.close()
 
 
-def report_tool(conversation, question, trace, outcome):
-    async def generar_reporte_pdf(tool_context: ToolContext) -> dict[str, str]:
-        """Exporta solo los análisis guardados y autorizados de esta conversación."""
-        tool_context.actions.skip_summarization = True
-        if outcome:
-            return {"respuesta": outcome["answer"]}
-        analyses = select(question, conversation.report_analyses)
-        selection = [{"ids": list(a.ids), "tema": a.topic, "periodo": list(a.periods),
-                      "productos": sorted(a.products)} for a in analyses]
-        trace.records.append({"event": "report_selection", "agent": "orquestador",
-                              "tool": "generar_reporte_pdf", "evidencia": selection, "sql_executed": False})
-        if not analyses:
-            outcome["answer"] = SELECT
-        else:
-            prose = await compose(analyses, trace)
-            pdf = await asyncio.to_thread(report_pdf.render, analyses, prose)
-            report_id = uuid4().hex
-            conversation.reports[report_id] = pdf
-            outcome.update(answer="El reporte ejecutivo está listo para descargar.", report_id=report_id)
-            trace.records.append({"event": "report_created", "agent": "orquestador", "tool": "generar_reporte_pdf",
-                                  "analyses": [list(a.ids) for a in analyses], "sql_executed": False})
-        return {"respuesta": outcome["answer"]}
-    return generar_reporte_pdf
+async def generar_reporte_pdf(conversation, question, trace):
+    """Exporta los análisis autorizados guardados en esta conversación."""
+    analyses = select(question, conversation.report_analyses)
+    selection = [{"ids": list(a.ids), "tema": a.topic, "periodo": list(a.periods),
+                  "productos": sorted(a.products)} for a in analyses]
+    trace.records.append({"event": "report_selection", "agent": "orquestador",
+                          "tool": "generar_reporte_pdf", "evidencia": selection, "sql_executed": False})
+    if not analyses:
+        return {"answer": SELECT}
+    prose = await compose(analyses, trace)
+    pdf = await asyncio.to_thread(report_pdf.render, analyses, prose)
+    report_id = uuid4().hex
+    conversation.reports[report_id] = pdf
+    trace.records.append({"event": "report_created", "agent": "orquestador", "tool": "generar_reporte_pdf",
+                          "analyses": [list(a.ids) for a in analyses], "sql_executed": False})
+    return {"answer": "El reporte ejecutivo está listo para descargar.", "report_id": report_id}

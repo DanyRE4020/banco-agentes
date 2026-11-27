@@ -7,9 +7,6 @@ from unittest.mock import AsyncMock, patch
 
 import fitz
 from fastapi.testclient import TestClient
-from google.adk.models.base_llm import BaseLlm
-from google.adk.models.llm_response import LlmResponse
-from google.genai import types
 
 from banco_agentes.auth import password_record
 from banco_agentes.executive_reports import Analysis, Draft, requested, select, verified_draft
@@ -24,14 +21,6 @@ BALANCES = Analysis(("R2",), "saldos", "Saldos por producto", ("2026-06",), froz
                     "El saldo de AHORRO fue 125,00.", (), (), ())
 GROWTH = Analysis(("R2", "R3"), "evolucion", "Crecimiento", ("2026-01", "2026-06"),
                   frozenset({"AHORRO", "TDC"}), "El crecimiento fue 25 %.", (), (), ())
-
-
-class ReportHubModel(BaseLlm):
-    async def generate_content_async(self, llm_request, stream=False):
-        if set(llm_request.tools_dict) != {"generar_reporte_pdf"}:
-            raise AssertionError("La exportación solo puede invocar generar_reporte_pdf.")
-        call = types.FunctionCall(name="generar_reporte_pdf", args={})
-        yield LlmResponse(content=types.Content(role="model", parts=[types.Part(function_call=call)]))
 
 
 class ExecutiveReportTests(unittest.TestCase):
@@ -95,7 +84,7 @@ class ExecutiveReportTests(unittest.TestCase):
         with TemporaryDirectory() as folder, \
                 patch("banco_agentes.employee_flow.rank_employee_customers",
                       return_value={"status": "ok", "sql_executed": True, "rows": rows}), \
-                patch("banco_agentes.general_agents.create_model", return_value=ReportHubModel(model="test-report-hub")), \
+                patch("banco_agentes.general_agents.create_model") as intermediate, \
                 patch("banco_agentes.web.executive_reports.compose", new_callable=AsyncMock) as compose:
             compose.return_value = ["El informe reúne el ranking autorizado.",
                                     "Los puestos se conservan en su orden original.",
@@ -143,5 +132,6 @@ class ExecutiveReportTests(unittest.TestCase):
                 self.assertTrue(client.post("/api/chat", json={"question": REQUEST}).json()["blocked"])
                 author.post("/api/logout").raise_for_status()
                 self.assertEqual(author.get(path).status_code, 401)
+                intermediate.assert_not_called()
                 self.assertEqual(compose.await_count, 1)
                 self.assertNotIn("IDENTIFICADOR-PRIVADO", str(compose.await_args))

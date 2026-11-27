@@ -7,7 +7,7 @@ import unittest
 from copy import deepcopy
 from decimal import Decimal
 from pathlib import Path
-from unittest.mock import patch, AsyncMock
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from google.adk.models.base_llm import BaseLlm
@@ -16,7 +16,7 @@ from google.genai import types
 
 from banco_agentes.catalog import ROOT
 from banco_agentes.charts import chart_for_results
-from banco_agentes.general_agents import EVIDENCE, GRAPH_IDS, Turn, build_general_agents, compact_result
+from banco_agentes.general_agents import Turn, build_general_agents, compact_result
 from banco_agentes.governance import AUDIT, DemoSession, REQUEST, SESSION
 from banco_agentes.plans import normalized_plan
 from banco_agentes.providers import ModelCallError
@@ -74,34 +74,18 @@ class GraphContractTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             chart_for_results([a, a], "barras")
 
-    def test_tool_is_only_on_graph_and_blocks_stale_ids_omissions_and_unauthorized_scope(self):
+    def test_direct_tool_rejects_duplicate_malformed_and_unknown_ids(self):
         turn = Turn(Trace(lambda _: None), {"results": [result()]})
         a, b = result(), result(producto="AHORRO")
         b["id"] = "R2"
         turn.results = [a, b]
         hub = build_general_agents(turn, lambda name: WorkflowModel(model="simulado", agent=name))
-        graph = next(t.agent for t in hub.tools if t.name == "data_graph")
+        graph = next(t for t in hub.tools if t.name == "preparar_grafica")
         analytics = next(t.agent for t in hub.tools if t.name == "data_analytics")
-        self.assertEqual([t.__name__ for t in graph.tools], ["preparar_grafica"])
         self.assertNotIn("preparar_grafica", [t.__name__ for t in analytics.tools])
-        tool = graph.tools[0]
-        token = EVIDENCE.set([])
-        allowed = GRAPH_IDS.set(("R1", "R2"))
-        try:
-            for ids in (["R1"], ["R1", "R1"], ["R999"], [], [1]):
-                self.assertEqual(tool(resultados=ids)["status"], "invalid_chart")
-            self.assertEqual(turn.charts, [])
-            session_token = SESSION.set(DemoSession("Cliente", 1, 200000))
-            try:
-                denied = tool(resultados=["R1", "R2"])
-                self.assertEqual(denied["status"], "denied")
-                self.assertNotIn("rows", denied)
-                self.assertEqual(turn.charts, [])
-            finally:
-                SESSION.reset(session_token)
-        finally:
-            EVIDENCE.reset(token)
-            GRAPH_IDS.reset(allowed)
+        for ids in (["R1", "R1"], ["R999"], [], [1], ["R1, R2"]):
+            self.assertEqual(graph.func(resultados=ids)["status"], "invalid_chart")
+        self.assertEqual(turn.charts, [])
 
     def test_analytics_evidence_keeps_all_rows_and_columns(self):
         a = result()
@@ -139,9 +123,9 @@ class WorkflowModel(BaseLlm):
                 if table:
                     parts = [self.final("tabla", ids)]
                 else:
-                    parts = [self.call("data_graph", request=("linea" if line else "barras") + " con " + ", ".join(ids))]
+                    parts = [self.call("preparar_grafica", resultados=ids, tipo="linea" if line else "barras")]
             else:
-                ids = response.response["evidence"][0]["result_ids"]
+                ids = response.response["result_ids"]
                 parts = [self.final("grafica", ids, "linea" if line else "barras")]
         elif response is not None:
             parts = [types.Part(text="Evidencia revisada.")]
@@ -151,9 +135,7 @@ class WorkflowModel(BaseLlm):
             parts = [self.call("consultar_datos", metrica="total", producto=product, periodo=brief["period"],
                                opciones="agrupar=mes" if brief["line"] else "") for product in brief["products"]]
         else:
-            text = "".join(p.text or "" for p in content.parts)
-            ids = list(dict.fromkeys(re.findall(r"\bR[1-9][0-9]*\b", text)))
-            parts = [self.call("preparar_grafica", resultados=ids, tipo="linea" if "Encargo del hub: linea" in text else "barras")]
+            raise AssertionError(f"Modelo inesperado: {self.agent}")
         yield LlmResponse(content=types.Content(role="model", parts=parts))
 
     @staticmethod
@@ -193,7 +175,7 @@ class GroupedBalanceFailureModel(WorkflowModel):
         entry = {"event": "model_call", "agent": self.agent, "provider": "gemini",
                  "model": self.model, "status": "completed"}
         AUDIT.get().records.append(entry)
-        if self.agent == self.failing_agent and response and response.name in ("consultar_datos", "data_graph"):
+        if self.agent == self.failing_agent and response and response.name in ("consultar_datos", "preparar_grafica"):
             entry.update(status="failed", error_code=self.code, error_type="ServerError")
             error = ModelCallError("Gemini ServerError simulado")
             error.code = self.code
@@ -398,11 +380,9 @@ class GraphBoundaryTests(unittest.IsolatedAsyncioTestCase):
         turn = Turn(Trace(lambda _: None), {"results": [old]})
         turn.results = [result()]
         hub = build_general_agents(turn, lambda name: WorkflowModel(model="simulado", agent=name))
-        graph = next(t for t in hub.tools if t.name == "data_graph")
-        with patch("google.adk.tools.agent_tool.AgentTool.run_async", new_callable=AsyncMock) as call:
-            reply = await graph.run_async(args={"request": "Prepara barras con R99"}, tool_context=None)
-        call.assert_not_called()
-        self.assertEqual(reply["status"], "clarify")
+        graph = next(t for t in hub.tools if t.name == "preparar_grafica")
+        reply = graph.func(resultados=["R99"], tipo="barras")
+        self.assertEqual(reply["status"], "invalid_chart")
         self.assertEqual(turn.charts, [])
 
     async def test_graph_does_not_receive_global_values_under_client_profile(self):
@@ -411,10 +391,8 @@ class GraphBoundaryTests(unittest.IsolatedAsyncioTestCase):
         token = SESSION.set(DemoSession("Cliente", 1, 200000))
         try:
             hub = build_general_agents(turn, lambda name: WorkflowModel(model="simulado", agent=name))
-            graph = next(t for t in hub.tools if t.name == "data_graph")
-            with patch("google.adk.tools.agent_tool.AgentTool.run_async", new_callable=AsyncMock) as call:
-                reply = await graph.run_async(args={"request": "Prepara barras con R1"}, tool_context=None)
-            call.assert_not_called()
+            graph = next(t for t in hub.tools if t.name == "preparar_grafica")
+            reply = graph.func(resultados=["R1"], tipo="barras")
             self.assertEqual(reply["status"], "denied")
             self.assertNotIn("rows", reply)
             self.assertFalse(any(e["event"] == "graph_input" for e in turn.trace.records))

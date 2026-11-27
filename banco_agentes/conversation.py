@@ -9,7 +9,7 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
-from .general_agents import Turn, build_general_agents, build_report_agent, requests_quarter
+from .general_agents import Turn, build_general_agents, requests_quarter
 from .grouped_balance_recovery import recover_grouped_balances
 from .governance import (AUDIT, CLIENT_CATALOG_QUALITY_MESSAGE, REQUEST, SESSION, authorize,
                          authorize_technical_catalog, catalog_quality_requested, customer_completeness_rule,
@@ -25,7 +25,7 @@ from .providers import ModelCallError
 from .semantics import CUSTOMER_COMPLETENESS_DETAIL
 from .steward_rag import catalog_completeness_policy
 from .variation import variation_request
-from .executive_reports import PERMISSION, ranking_snapshot, report_tool, snapshot
+from .executive_reports import PERMISSION, ranking_snapshot, generar_reporte_pdf, snapshot
 
 APP_NAME = "banco_agentes_web"
 
@@ -215,31 +215,16 @@ class Conversation:
                                       "reason": "employee_only", "sql_executed": False})
                 return {"answer": PERMISSION, "trace": trace.records}
             started = time.perf_counter()
-            outcome = {}
             result = {"trace": trace.records}
-            scope = dict(app_name=APP_NAME, user_id=self.owner, session_id=self.id)
-            service = ConversationSessions()
-            await service.create_session(**scope)
-            runner = None
+            trace.record("tool_started", "orquestador", "generar_reporte_pdf")
             try:
-                tool = report_tool(self, question, trace, outcome)
-                runner = Runner(app_name=APP_NAME, agent=build_report_agent(trace, tool, self.model_factory),
-                                session_service=service)
                 async with asyncio.timeout(timeout):
-                    async for _ in runner.run_async(
-                        user_id=self.owner, session_id=self.id,
-                        new_message=types.Content(role="user", parts=[types.Part(text=question)]),
-                        run_config=RunConfig(max_llm_calls=1)):
-                        pass
-                if not outcome:
-                    raise ValueError("El orquestador no invocó la herramienta de reporte.")
+                    outcome = await generar_reporte_pdf(self, question, trace)
+                trace.record("tool_completed", "orquestador", "generar_reporte_pdf")
                 return {**result, **outcome, "total_seconds": time.perf_counter() - started}
             except Exception as error:
                 error.run_result = {**result, "total_seconds": time.perf_counter() - started}
                 raise
-            finally:
-                if runner is not None:
-                    await runner.close()
 
     async def ask_documents(self, question, *, store, file_ids, owner, conversation_id):
         """Adjuntos autorizados → lectura aislada → decisión del hub sobre evidencia.
