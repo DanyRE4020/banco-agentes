@@ -256,7 +256,9 @@ def create_app(runner=run_agent, audit_path=ROOT / "verification-web.jsonl", *, 
         except DocumentError as error:
             raise HTTPException(404, str(error)) from None
         document_turn = bool(file_ids)
-        report_turn = executive_reports.requested(question)
+        report_turn = executive_reports.requested(
+            question, has_analyses=bool(existing and existing.report_analyses and not document_turn),
+            implicit=current.identity.profile == "Analista")
         # Haber tratado documentos mantiene la privacidad, pero no activa su lector.
         private = conversation_id in current.document_private
         private_telemetry = private or current.identity.profile == "Cliente"

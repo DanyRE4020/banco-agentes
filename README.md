@@ -646,6 +646,11 @@ especialista que la necesite.
 - Analista consulta resultados agregados y calidad. Cliente consulta sus
   propios saldos y movimientos. El servidor fija el perfil, los permisos y el
   filtro por identidad.
+- DG-01 permite únicamente el ranking de saldos como listado por titular para
+  Analista. PostgreSQL devuelve saldos y el servidor asigna alias por puesto
+  antes de publicar las filas. El detalle por nombre, identificador, posición
+  o alias y las muestras individuales de clientes quedan restringidos. Para
+  los campos faltantes se ofrecen conteos agregados de calidad.
 - El chat muestra barras, líneas de una serie mensual, histogramas de importe
   y dispersión de apertura/cierre promedio por grupos. Las gráficas conservan
   sus valores, fuentes y unidades. Si el referente es ambiguo, indica qué

@@ -1,6 +1,7 @@
 """Una sesión ADK persistente por conversación autenticada."""
 import asyncio
 import time
+from dataclasses import replace
 from uuid import uuid4
 
 from google.adk.agents.run_config import RunConfig
@@ -15,7 +16,7 @@ from .governance import (AUDIT, CLIENT_CATALOG_QUALITY_MESSAGE, REQUEST, SESSION
                          authorize_technical_catalog, catalog_quality_requested, customer_completeness_rule,
                          foreign_client_alias_requested, format_governance, request_denial, review_policy,
                          technical_catalog_requested)
-from .governance import OWN_ACCOUNT_REFS, requested_accounts
+from .governance import OWN_ACCOUNT_REFS, employee_individual_request, requested_accounts
 from .client_access import own_account_numbers
 from .employee_flow import employee_turn
 from .runtime import Trace
@@ -192,7 +193,14 @@ class Conversation:
         self.model_factory = model_factory
         self.lock = asyncio.Lock()
         self.report_analyses = []
+        self.report_focus = None
         self.reports = {}
+
+    def remember_report(self, analyses):
+        if analyses:
+            turn = self.report_analyses[-1].turn + 1 if self.report_analyses else 1
+            self.report_analyses.extend(replace(analysis, turn=turn) for analysis in analyses)
+            self.report_focus = turn
 
     def belongs_to(self, identity, owner_id, conversation_id):
         return self.identity == identity and self.owner == owner_id and self.id == conversation_id
@@ -205,6 +213,7 @@ class Conversation:
 
     async def ask(self, question, *, timeout=420, emit=lambda _: None):
         async with self.lock:
+            self.report_focus = None
             return await self._ask(question, timeout, emit)
 
     async def ask_report(self, question, *, timeout=420):
@@ -214,6 +223,13 @@ class Conversation:
                 trace.records.append({"event": "access_blocked", "agent": "policy_code",
                                       "reason": "employee_only", "sql_executed": False})
                 return {"answer": PERMISSION, "trace": trace.records}
+            if employee_individual_request(question, after_ranking=any(
+                    analysis.topic == "ranking" for analysis in self.report_analyses)):
+                from .steward_rag import employee_access_policy
+                policy, citation = employee_access_policy("DG-01")
+                trace.records.append({"event": "access_blocked", "agent": "policy_code",
+                                      "reason": "employee_individual", "sql_executed": False})
+                return {"answer": f"Acceso bloqueado. {policy}", "sources": [citation], "trace": trace.records}
             started = time.perf_counter()
             result = {"trace": trace.records}
             trace.record("tool_started", "orquestador", "generar_reporte_pdf")
@@ -459,7 +475,7 @@ class Conversation:
                     if self.web_bound and self.identity.profile == "Analista":
                         plan = next(record["plan"] for record in trace.records
                                     if record["event"] == "validated_plan")
-                        self.report_analyses.extend(ranking_snapshot(employee, plan))
+                        self.remember_report(ranking_snapshot(employee, plan))
                 return {"question": question, **employee, "trace": trace.records,
                         "total_seconds": time.perf_counter() - start}
             denied = request_denial()
@@ -542,8 +558,8 @@ class Conversation:
                 await self._save(session, memory, turn, question, answer)
             fields = presentation_fields(turn)
             if self.web_bound and self.identity.profile == "Analista" and can_present_results(turn):
-                self.report_analyses.extend(snapshot(presentation_results(turn), charts,
-                                                     turn.rag_citations, turn.variation))
+                self.remember_report(snapshot(presentation_results(turn), charts,
+                                              turn.rag_citations, turn.variation))
             return {"question": question, "answer": answer, "charts": charts, "trace": trace.records,
                     **fields, "total_seconds": time.perf_counter() - start}
         except Exception as error:
