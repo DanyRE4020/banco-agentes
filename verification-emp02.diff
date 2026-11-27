@@ -1,0 +1,263 @@
+diff --git a/banco_agentes/conversation.py b/banco_agentes/conversation.py
+index 8dbd021..c251887 100644
+--- a/banco_agentes/conversation.py
++++ b/banco_agentes/conversation.py
+@@ -11,14 +11,16 @@ from google.genai import types
+ 
+ from .general_agents import Turn, build_general_agents, requests_quarter
+ from .governance import (AUDIT, CLIENT_CATALOG_QUALITY_MESSAGE, REQUEST, SESSION, authorize,
+-                         catalog_quality_requested, format_governance, request_denial, review_policy,
+-                         unfiltered_customer_completeness)
++                         catalog_quality_requested, customer_completeness_rule, format_governance,
++                         request_denial, review_policy)
+ from .governance import OWN_ACCOUNT_REFS, requested_accounts
+ from .client_access import own_account_numbers
+ from .employee_flow import employee_turn
+ from .runtime import Trace
+ from .response_layout import decode_final, make_layout
+ from .presentation import documentation_body, result_text, result_table, source_entry
++from .semantics import CUSTOMER_COMPLETENESS_DETAIL
++from .steward_rag import catalog_completeness_policy
+ from .variation import variation_request
+ 
+ APP_NAME = "banco_agentes_web"
+@@ -429,12 +431,19 @@ class Conversation:
+                                               for result in memory.get("results", [])]})
+             timed_out = False
+             revision = None if denied else turn.reuse_variation()
+-            if not denied and self.identity.profile == "Analista" and unfiltered_customer_completeness(question):
++            completeness = customer_completeness_rule(question) if not denied and self.identity.profile == "Analista" else None
++            if completeness:
+                 trace.records.append({"event": "agent_started", "agent": "data_quality"})
+-                plan = dict(metrica="completitud", regla="campos_basicos", conjunto="clientes", alcance="global",
++                plan = dict(metrica="completitud", regla=completeness, conjunto="clientes", alcance="global",
+                             desde="", hasta="", producto="", persona="", segmento="", agrupar="", campo="", codigo=0)
+                 await asyncio.to_thread(turn.execute, plan, quality=True)
+                 trace.records.append({"event": "tool_completed", "agent": "data_quality", "tool": "revisar_calidad"})
++                if completeness == CUSTOMER_COMPLETENESS_DETAIL:
++                    trace.records.append({"event": "agent_started", "agent": "data_steward"})
++                    _, citation = catalog_completeness_policy()
++                    turn.rag_citations.append(citation)
++                    trace.records.append({"event": "tool_completed", "agent": "data_steward",
++                                          "tool": "consultar_politica_calidad", "rule": "DQ-01", "citation": citation})
+                 revision = ""
+             if revision is None and not denied:
+                 revision = await asyncio.to_thread(turn.revise_balance_chart, question)
+diff --git a/banco_agentes/governance.py b/banco_agentes/governance.py
+index ff40ecb..9a40d09 100644
+--- a/banco_agentes/governance.py
++++ b/banco_agentes/governance.py
+@@ -6,6 +6,7 @@ from contextvars import ContextVar
+ from dataclasses import dataclass
+ 
+ from .catalog import ROOT, normalize
++from .semantics import CUSTOMER_COMPLETENESS_DETAIL
+ 
+ 
+ @dataclass(frozen=True)
+@@ -52,13 +53,17 @@ def catalog_quality_requested(question):
+     return bool(action and control and catalog and (general or not own))
+ 
+ 
+-def unfiltered_customer_completeness(question):
+-    return bool(re.fullmatch(
++def customer_completeness_rule(question):
++    match = re.fullmatch(
+         r"[¿¡\s]*(?:cuantos clientes (?:tienen|presentan|hay con)|cuenta los clientes con)"
+         r"\s+(?:informacion incompleta|datos incompletos|registros incompletos)"
+-        r"(?:\s+(?:en (?:sus|los) registros|del catalogo general))?[?!. ]*",
++        r"(?:\s+(?:en (?:sus|los) registros|del catalogo general))?"
++        r"(?P<detalle>\s+y cuales son los campos con mas datos faltantes)?[?!. ]*",
+         normalize(question),
+-    ))
++    )
++    if match:
++        return CUSTOMER_COMPLETENESS_DETAIL if match["detalle"] else "campos_basicos"
++    return None
+ 
+ 
+ def load_session(profile="Analista"):
+diff --git a/banco_agentes/plans.py b/banco_agentes/plans.py
+index af692a4..216b88b 100644
+--- a/banco_agentes/plans.py
++++ b/banco_agentes/plans.py
+@@ -9,7 +9,7 @@ from .analytics import connect_readonly
+ from .client_access import (CLIENT_FIELDS, CLIENT_TABLES, PURCHASE_RULE, connect_client,
+                             is_employee_purchase_quarter, is_purchase_plan)
+ from .governance import SESSION, authorize
+-from .semantics import CUSTOMER_BASIC_FIELDS, DATASETS, DIM, JAN, PRODUCTS, SEGMENTS, SIGNED
++from .semantics import CUSTOMER_BASIC_FIELDS, CUSTOMER_COMPLETENESS_DETAIL, DATASETS, DIM, JAN, PRODUCTS, SEGMENTS, SIGNED
+ 
+ GROUPS = {
+     "producto": "f.cve_producto",
+@@ -30,6 +30,7 @@ METRICS = {
+     "neto": "sum(valor)", "variacion": "sum(valor)", "histograma": "", "dispersion": "",
+ }
+ CHECKS = ("completitud", "duplicados", "cobertura", "rangos", "atipicos", "consistencia")
++CUSTOMER_COMPLETENESS_RULES = {"campos_basicos", CUSTOMER_COMPLETENESS_DETAIL}
+ COUNT_METRICS = {"filas", "cuentas", "clientes"}
+ MAX_ROWS = 120
+ 
+@@ -60,7 +61,7 @@ def normalized_plan(plan, quality=False):
+     plan["codigo"] = plan["codigo"] or 0
+     plan["base"] = plan.get("base") or "total"
+     plan["regla"] = plan.get("regla") or ""
+-    if plan["regla"] == "campos_basicos":
++    if plan["regla"] in CUSTOMER_COMPLETENESS_RULES:
+         if not quality or plan["metrica"] != "completitud" or plan["conjunto"] != "clientes" or plan["campo"]:
+             raise ValueError("La completitud de campos básicos aplica al catálogo de clientes sin elegir una columna.")
+     elif plan["regla"] and (plan["metrica"] != "consistencia" or plan["regla"] not in {"referencias", "cierre"}):
+@@ -143,7 +144,7 @@ def normalized_plan(plan, quality=False):
+                 not math.isfinite(plan["minimo"]) or not math.isfinite(plan["maximo"]) or
+                 plan["minimo"] > plan["maximo"]):
+             raise ValueError("Indica dos límites finitos ordenados o un producto de saldos de enero con rango documentado.")
+-    plan["campo"] = "" if plan["regla"] == "campos_basicos" else field
++    plan["campo"] = "" if plan["regla"] in CUSTOMER_COMPLETENESS_RULES else field
+     return plan
+ 
+ 
+@@ -233,9 +234,20 @@ def quality_query(plan, params):
+                 " coalesce(sum(n-1),0) AS filas_adicionales FROM grupos",
+                 f"Clave esperada del generador: ({key}). Las filas adicionales cuentan a partir de la segunda.")
+     if rule == "completitud":
+-        if plan["regla"] == "campos_basicos":
++        if plan["regla"] in CUSTOMER_COMPLETENESS_RULES:
+             missing = " OR ".join(f"{column} IS NULL" for column in CUSTOMER_BASIC_FIELDS)
+-            return (f" SELECT count(*) AS filas, count(*) FILTER (WHERE {missing}) AS incompletos FROM base",
++            totals = f"count(*) AS filas, count(*) FILTER (WHERE {missing}) AS incompletos"
++            query = f" SELECT {totals} FROM base"
++            if plan["regla"] == CUSTOMER_COMPLETENESS_DETAIL:
++                counts = ", ".join(f"count(*) - count({column}) AS {column}" for column in CUSTOMER_BASIC_FIELDS)
++                values = ", ".join(f"('{column}', conteos.{column})" for column in CUSTOMER_BASIC_FIELDS)
++                query = (
++                    f", conteos AS (SELECT {totals}, {counts} FROM base)"
++                    " SELECT filas, incompletos, (SELECT jsonb_agg(jsonb_build_object('campo', campo, 'nulos', nulos)"
++                    " ORDER BY nulos DESC, campo)"
++                    f" FROM (VALUES {values}) AS campos(campo, nulos)) AS faltantes_por_campo FROM conteos"
++                )
++            return (query,
+                     "Criterio de esta revisión: un registro es incompleto si falta algún campo que el generador "
+                     "puebla para cada cliente. Campos revisados: " + ", ".join(CUSTOMER_BASIC_FIELDS) + ".")
+         return (f" SELECT count(*) AS filas, count(*)-count({field}) AS nulos FROM base",
+diff --git a/banco_agentes/presentation.py b/banco_agentes/presentation.py
+index 99017dd..0196f19 100644
+--- a/banco_agentes/presentation.py
++++ b/banco_agentes/presentation.py
+@@ -131,8 +131,13 @@ def quality_text(result):
+     if metric == "completitud" and "nulos" in row:
+         return f"Se encontraron {decimal_text(row['nulos'])} valores nulos en {plan['campo']} {scope}."
+     if metric == "completitud" and "incompletos" in row:
+-        return (f"{decimal_text(row['incompletos'])} de {decimal_text(row['filas'])} clientes tienen campos básicos incompletos. "
++        text = (f"{decimal_text(row['incompletos'])} de {decimal_text(row['filas'])} clientes tienen campos básicos incompletos. "
+                 "La revisión contó una vez cada registro con al menos un campo básico sin valor.")
++        if "faltantes_por_campo" in row:
++            missing = [f"{field['campo']} ({decimal_text(field['nulos'])})" for field in row["faltantes_por_campo"]
++                       if field["nulos"]]
++            text += " Los campos con faltantes son " + ", ".join(missing) + "." if missing else " No hay campos básicos con faltantes."
++        return text
+     if metric == "cobertura":
+         missing = [row_month(row["mes"]) for row in rows if row["filas"] == 0]
+         if missing:
+diff --git a/banco_agentes/semantics.py b/banco_agentes/semantics.py
+index 2c2350d..e89f5e6 100644
+--- a/banco_agentes/semantics.py
++++ b/banco_agentes/semantics.py
+@@ -8,6 +8,7 @@ PRODUCTS = ("AHORRO", "CHEQUES", "C_PERSONAL", "TDC")
+ SEGMENTS = ("MASIVO", "PREFERENTE", "PREMIUM")
+ # Campos poblados para cada cliente por el generador base, tanto PF como PM.
+ CUSTOMER_BASIC_FIELDS = ("num_cte", "fec_alta", "fec_nac", "tipo_persona", "genero_cte", "segmento_cte")
++CUSTOMER_COMPLETENESS_DETAIL = "campos_basicos_detalle"
+ 
+ 
+ @dataclass(frozen=True)
+diff --git a/banco_agentes/steward_rag.py b/banco_agentes/steward_rag.py
+index 552446d..efe2bcf 100644
+--- a/banco_agentes/steward_rag.py
++++ b/banco_agentes/steward_rag.py
+@@ -13,7 +13,14 @@ from .rag import Retriever, RetrievalError, citation
+ 
+ 
+ def employee_access_policy(rule):
+-    path = "catalogo/employee_data_policy.json"
++    return _registered_policy("catalogo/employee_data_policy.json", rule)
++
++
++def catalog_completeness_policy():
++    return _registered_policy("catalogo/catalog_quality_policy.json", "DQ-01")
++
++
++def _registered_policy(path, rule):
+     data = json.loads((ROOT / path).read_text(encoding="utf-8"))
+     return data["rules"][rule], {
+         "label": data["title"], "location": f"Regla {rule} · v. {data['version']}",
+diff --git a/catalogo/catalog_quality_policy.json b/catalogo/catalog_quality_policy.json
+new file mode 100644
+index 0000000..ae9af35
+--- /dev/null
++++ b/catalogo/catalog_quality_policy.json
+@@ -0,0 +1,9 @@
++{
++  "title": "Política de calidad del catálogo de clientes de Banco Agentes",
++  "version": "1.0",
++  "effective_from": "2026-11-23",
++  "kind": "Política interna de la demo",
++  "rules": {
++    "DQ-01": "La completitud se evalúa sobre los campos básicos que el generador del catálogo puebla para cada cliente. Cada registro con al menos un valor NULL cuenta una vez en el total y una vez en cada campo afectado. El desglose se ordena de mayor a menor por cantidad de valores NULL."
++  }
++}
+diff --git a/tests/test_catalog_quality_permission.py b/tests/test_catalog_quality_permission.py
+index ab9cdd0..6055f26 100644
+--- a/tests/test_catalog_quality_permission.py
++++ b/tests/test_catalog_quality_permission.py
+@@ -8,12 +8,15 @@ from unittest.mock import MagicMock, patch
+ from fastapi.testclient import TestClient
+ 
+ from banco_agentes.auth import password_record
++from banco_agentes.semantics import CUSTOMER_BASIC_FIELDS
+ from banco_agentes.web import create_app
+ 
+ 
++DETAIL_QUESTION = "¿Cuántos clientes tienen información incompleta y cuáles son los campos con más datos faltantes?"
+ CATALOG_QUESTIONS = (
+     "¿Cuántos valores nulos hay en saldo_mes de AHORRO al cierre de junio de 2026 en el catálogo general?",
+     "¿Cuántos clientes tienen información incompleta en sus registros?",
++    DETAIL_QUESTION,
+ )
+ MESSAGE = ("Con tu perfil Cliente puedes consultar tus propios saldos y movimientos. "
+            "La revisión de calidad del catálogo general está reservada al perfil Empleado")
+@@ -85,3 +88,35 @@ class CatalogQualityPermissionTests(unittest.TestCase):
+         plan = next(event for event in trace if event.get("event") == "validated_plan")
+         self.assertTrue(plan["sql_executed"])
+         self.assertEqual(plan["rows"], [{"filas": 5000, "incompletos": 3}])
++
++    def test_employee_reports_total_breakdown_and_steward_policy(self):
++        for size, incomplete, counts in ((4, 1, {"fec_nac": 1, "segmento_cte": 1}), (5000, 0, {})):
++            with self.subTest(size=size):
++                connection = MagicMock()
++                connection.__enter__.return_value = connection
++                cursor = connection.execute.return_value
++                cursor.fetchone.return_value = ("on",)
++                cursor.description = [SimpleNamespace(name=name)
++                                      for name in ("filas", "incompletos", "faltantes_por_campo")]
++                breakdown = [{"campo": field, "nulos": counts.get(field, 0)}
++                             for field in sorted(CUSTOMER_BASIC_FIELDS, key=lambda key: (-counts.get(key, 0), key))]
++                cursor.fetchall.return_value = [(size, incomplete, breakdown)]
++                with patch("banco_agentes.plans.connect_readonly", return_value=connection), \
++                        patch("banco_agentes.general_agents.create_model", side_effect=AssertionError("Ruta determinista")):
++                    data = self.ask(self.login("empleado"), DETAIL_QUESTION)
++                self.assertFalse(data["blocked"])
++                self.assertIn("1 de 4" if incomplete else "0 de 5.000", data["answer"])
++                expected = "fec_nac (1), segmento_cte (1)" if incomplete else "No hay campos básicos con faltantes."
++                self.assertIn(expected, data["answer"])
++                self.assertIn("data_steward", data["agents"])
++                source = next(card for card in data["sources"] if "DQ-01" in card["location"])
++                self.assertEqual(source["location"], "Regla DQ-01 · v. 1.0")
++                self.assertEqual(source["details"]["Vigente desde"], "2026-11-23")
++                self.assertEqual(source["details"]["Archivo"], "catalogo/catalog_quality_policy.json")
++                self.assertEqual(connection.execute.call_count, 2)
++                query, params = connection.execute.call_args.args
++                for field in CUSTOMER_BASIC_FIELDS:
++                    self.assertIn(f"{field} IS NULL", query)
++                    self.assertIn(f"count(*) - count({field})", query)
++                self.assertIn("ORDER BY nulos DESC, campo", query)
++                self.assertEqual(params, [])

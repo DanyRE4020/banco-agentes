@@ -8,15 +8,18 @@ from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 
 from banco_agentes.auth import password_record
-from banco_agentes.semantics import CUSTOMER_BASIC_FIELDS
+from banco_agentes.governance import customer_completeness_rule
+from banco_agentes.semantics import CUSTOMER_BASIC_FIELDS, CUSTOMER_COMPLETENESS_DETAIL
 from banco_agentes.web import create_app
 
 
 DETAIL_QUESTION = "¿Cuántos clientes tienen información incompleta y cuáles son los campos con más datos faltantes?"
+DETAIL_WITH_CITATION = DETAIL_QUESTION + " Cita la regla de completitud que aplicaste."
 CATALOG_QUESTIONS = (
     "¿Cuántos valores nulos hay en saldo_mes de AHORRO al cierre de junio de 2026 en el catálogo general?",
     "¿Cuántos clientes tienen información incompleta en sus registros?",
     DETAIL_QUESTION,
+    DETAIL_WITH_CITATION,
 )
 MESSAGE = ("Con tu perfil Cliente puedes consultar tus propios saldos y movimientos. "
            "La revisión de calidad del catálogo general está reservada al perfil Empleado")
@@ -103,7 +106,7 @@ class CatalogQualityPermissionTests(unittest.TestCase):
                 cursor.fetchall.return_value = [(size, incomplete, breakdown)]
                 with patch("banco_agentes.plans.connect_readonly", return_value=connection), \
                         patch("banco_agentes.general_agents.create_model", side_effect=AssertionError("Ruta determinista")):
-                    data = self.ask(self.login("empleado"), DETAIL_QUESTION)
+                    data = self.ask(self.login("empleado"), DETAIL_WITH_CITATION)
                 self.assertFalse(data["blocked"])
                 self.assertIn("1 de 4" if incomplete else "0 de 5,000", data["answer"])
                 expected = "fec_nac (1), segmento_cte (1)" if incomplete else "No hay campos básicos con faltantes."
@@ -120,3 +123,8 @@ class CatalogQualityPermissionTests(unittest.TestCase):
                     self.assertIn(f"count(*) - count({field})", query)
                 self.assertIn("ORDER BY nulos DESC, campo", query)
                 self.assertEqual(params, [])
+
+    def test_citation_keeps_the_same_scope_as_the_completeness_question(self):
+        self.assertEqual(customer_completeness_rule(DETAIL_QUESTION), CUSTOMER_COMPLETENESS_DETAIL)
+        self.assertEqual(customer_completeness_rule(DETAIL_WITH_CITATION), CUSTOMER_COMPLETENESS_DETAIL)
+        self.assertIsNone(customer_completeness_rule(DETAIL_WITH_CITATION + " Dame también la ficha del primer cliente."))

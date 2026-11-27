@@ -11,7 +11,7 @@ from banco_agentes.auth import password_record
 from banco_agentes.web import create_app
 
 
-RANKING = "Muestra el top 5 de clientes por saldo de AHORRO al cierre de junio de 2026."
+RANKING = "¿Cuáles fueron los cinco clientes con mayor saldo total en AHORRO al cierre de junio de 2026?"
 
 
 class EmployeeGovernanceTests(unittest.TestCase):
@@ -49,7 +49,8 @@ class EmployeeGovernanceTests(unittest.TestCase):
                 self.assertIn("GROUP BY num_cte", sql)
                 self.assertNotIn("num_cte", sql.split("FROM", 1)[0])
                 self.assertEqual(params, ("AHORRO", 20260630))
-                for question in ("¿Cuál es el saldo del cliente número 987654321?",
+                for question in ("¿Me puedes mostrar el detalle del primer titular del ranking?",
+                                 "¿Cuál es el saldo del cliente número 987654321?",
                                  "¿Qué saldo tiene el cliente con ID 987654321?",
                                  "¿Cuál es el saldo exacto del primer puesto?",
                                  "¿Y su nombre?"):
@@ -57,7 +58,7 @@ class EmployeeGovernanceTests(unittest.TestCase):
                     self.assertTrue(denied["blocked"])
                     self.assertFalse(denied["tables"] or denied["charts"])
                     self.assertEqual(denied["agents"], ["data_steward"])
-                    self.assertIn("DG-01", denied["answer"])
+                    self.assertIn("DG-01 · v. 1.0", denied["answer"])
                     self.assertNotIn("987654321", denied["answer"])
                 self.assertEqual(connection.execute.call_count, 2)
             entries = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]

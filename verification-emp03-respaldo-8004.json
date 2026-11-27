@@ -1,0 +1,24 @@
+{
+  "respaldo": "C:\\Users\\Didi\\Documents\\banco-agentes-respaldo-pre-emp03-20261124\\MANIFEST-SHA256.json",
+  "respaldo_sha256": "ab77b6264b892c8e5535922fedc58b9b6fc7fb25dbdab121ac17baf5edeb3081",
+  "archivos_verificados": 281,
+  "candidato": "C:\\Users\\Didi\\Documents\\banco-agentes-emp03-8004-20261124",
+  "diff": "C:\\Users\\Didi\\Documents\\banco-agentes-emp03-8004-20261124\\verification-emp03-promocion.diff",
+  "diff_sha256": "1b5a5db410a7ea3a0dc42123541a7d936479b90690e8494b0ef1852dd74b1f39",
+  "archivos_emp03": [
+    "banco_agentes/conversation.py",
+    "banco_agentes/executive_reports.py",
+    "banco_agentes/general_agents.py",
+    "banco_agentes/report_pdf.py",
+    "banco_agentes/web.py",
+    "banco_agentes/web_assets/app.js",
+    "tests/test_executive_reports.py"
+  ],
+  "sha256_sin_cambio": {
+    "banco_agentes/governance.py": "5bc1fd304ca86996f5ddf3acb7464d1fc17b78dc25496b48bfff2ef026c95b6c",
+    "banco_agentes/employee_flow.py": "b6d903fd0fc9a1618e1e1b265cea248fa9dad471496848798721234f36084b46",
+    "tests/test_employee_governance.py": "dda482e7288f70de7687d52f2c1ad9235d7f5ac610fd2db840460d78a3f30b9a",
+    "banco_agentes/presentation.py": "8ed0042f51e9d0fa15677551f145fe0f8acbd4de6270997bacac84425660c1a7",
+    "banco_agentes/response_layout.py": "fb504edaacdd41acbf7c947a25a3c55087f8989f1bc5dc353bdd5b857da77b7e"
+  }
+}

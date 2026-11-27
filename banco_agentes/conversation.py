@@ -10,15 +10,18 @@ from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
 from .general_agents import Turn, build_general_agents, build_report_agent, requests_quarter
+from .grouped_balance_recovery import recover_grouped_balances
 from .governance import (AUDIT, CLIENT_CATALOG_QUALITY_MESSAGE, REQUEST, SESSION, authorize,
                          authorize_technical_catalog, catalog_quality_requested, customer_completeness_rule,
-                         format_governance, request_denial, review_policy, technical_catalog_requested)
+                         foreign_client_alias_requested, format_governance, request_denial, review_policy,
+                         technical_catalog_requested)
 from .governance import OWN_ACCOUNT_REFS, requested_accounts
 from .client_access import own_account_numbers
 from .employee_flow import employee_turn
 from .runtime import Trace
 from .response_layout import decode_final, make_layout
 from .presentation import documentation_body, result_text, result_table, source_entry
+from .providers import ModelCallError
 from .semantics import CUSTOMER_COMPLETENESS_DETAIL
 from .steward_rag import catalog_completeness_policy
 from .variation import variation_request
@@ -107,7 +110,7 @@ def render_turn(turn, answer):
     return "\n\n".join(dict.fromkeys(sections)), layout["charts"]
 
 
-def technical_catalog_denial(question, message, trace, start):
+def permission_denial(question, message, trace, start):
     return {"question": question, "answer": message, "charts": [], "tables": [],
             "presentation": {"format": "prosa", "objective": "resumen", "result_ids": [], "permission_only": True},
             "trace": trace.records, "total_seconds": time.perf_counter() - start}
@@ -255,6 +258,8 @@ class Conversation:
         from .attachment_presentation import attachment_view
         if self.web_bound and not self.belongs_to(self.identity, owner, conversation_id):
             raise DocumentError("Esta conversación no está disponible en tu sesión.")
+        if foreign_client_alias_requested(question, self.identity):
+            return await self.ask(question)
         question = safe_free_text(question)
         direct_read = content_question(question) and not inventory_question(question)
         async with self.lock:
@@ -430,6 +435,12 @@ class Conversation:
         answer = ""
         scope = dict(app_name=APP_NAME, user_id=self.owner, session_id=self.id)
         try:
+            if foreign_client_alias_requested(question, self.identity):
+                denial = authorize("own_analysis")
+                trace.records.append({"event": "access_blocked", "agent": "policy_code", "profile": self.identity.profile,
+                                      "reason": denial["error_code"], "sql_executed": False})
+                return permission_denial(question, "Con tu perfil Cliente solo puedes consultar tus propias cuentas y movimientos.",
+                                         trace, start)
             if self.identity.profile == "Cliente" and catalog_quality_requested(question):
                 denial = authorize("quality")
                 trace.records.append({"event": "access_blocked", "agent": "policy_code", "profile": "Cliente",
@@ -442,7 +453,7 @@ class Conversation:
                         "trace": trace.records, "total_seconds": time.perf_counter() - start}
             if self.identity.profile == "Cliente" and technical_catalog_requested(question):
                 denial = authorize_technical_catalog()
-                return technical_catalog_denial(question, denial["message"], trace, start)
+                return permission_denial(question, denial["message"], trace, start)
             if self.identity.profile == "Cliente" and self.identity.principal and requested_accounts(question):
                 accounts = await asyncio.to_thread(own_account_numbers)
                 OWN_ACCOUNT_REFS.set((self.identity, accounts))
@@ -500,6 +511,7 @@ class Conversation:
             if revision is None and not denied:
                 revision = await asyncio.to_thread(turn.revise_balance_chart, question)
             if revision is None:
+                recovered = False
                 runner = Runner(app_name=APP_NAME, agent=build_general_agents(turn, self.model_factory),
                                 session_service=self.service)
                 try:
@@ -517,11 +529,18 @@ class Conversation:
                         raise
                     timed_out = True
                     trace.record("turn_timeout_partial", "orquestador")
+                except ModelCallError as error:
+                    recovered = recover_grouped_balances(turn, question, error)
+                    if not recovered:
+                        raise
                 if turn.catalog_denial:
-                    return technical_catalog_denial(question, turn.catalog_denial, trace, start)
-                if not answer:
-                    answer = "No se obtuvo una respuesta final verificable. Reformula el alcance de la pregunta."
-                turn.presentation_choice, answer = decode_final(answer)
+                    return permission_denial(question, turn.catalog_denial, trace, start)
+                if recovered:
+                    answer = ""
+                else:
+                    if not answer:
+                        answer = "No se obtuvo una respuesta final verificable. Reformula el alcance de la pregunta."
+                    turn.presentation_choice, answer = decode_final(answer)
                 if turn.variation and turn.variation.plot and not turn.charts and not turn.chart_issues:
                     selected = turn.presentation_choice.resultados
                     candidates = [r for r in turn.graph_results() if not selected or r["id"] in selected]

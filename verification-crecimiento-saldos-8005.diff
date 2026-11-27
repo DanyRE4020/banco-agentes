@@ -1,0 +1,316 @@
+diff --git a/banco_agentes/executive_reports.py b/banco_agentes/executive_reports.py
+index 9859127..a75346c 100644
+--- a/banco_agentes/executive_reports.py
++++ b/banco_agentes/executive_reports.py
+@@ -148,7 +148,7 @@ def snapshot(results, charts, citations, variation):
+                and result["status"] in {"ok", "partial"} and result["rows"]]
+     if variation:
+         try:
+-            rates = variation_report(results, variation.mode, include_calculation=True)
++            rates = variation_report(results, variation.mode, include_calculation=True, products=variation.products)
+         except ValueError:
+             return ()
+         rows = [{"producto": line["name"], "base": month_text(calc["base_month"]),
+@@ -163,7 +163,7 @@ def snapshot(results, charts, citations, variation):
+         figure = next((chart for chart in charts if chart.get("rate_mode")), rate_chart(rates, "barras"))
+         return (Analysis(tuple(rates["result_ids"]), "evolucion", rates["title"], tuple(rates["cuts"]),
+                          frozenset(line["name"] for line in rates["series"]),
+-                         variation_text(rates, False).split("\n\n", 1)[0], (table,), (figure,),
++                         variation_text(rates, False, show_max=variation.show_max).split("\n\n", 1)[0], (table,), (figure,),
+                          tuple(source for result in results for source in result_sources(result)),
+                          any(value is None for line in rates["series"] for value in line["y"]),
+                          trend_observation(rates)),)
+diff --git a/banco_agentes/general_agents.py b/banco_agentes/general_agents.py
+index dfa08a6..2a721f1 100644
+--- a/banco_agentes/general_agents.py
++++ b/banco_agentes/general_agents.py
+@@ -13,7 +13,7 @@ from google.genai import types
+ 
+ from .providers import create_model
+ from .catalog import load_catalog, normalize, search_catalog
+-from .charts import balance_rows, chart_for_results
++from .charts import balance_rows, chart_for_results, signature
+ from .columns import column_evidence, format_columns, requested_table
+ from .evidence import compact_evidence
+ from .governance import REQUEST, SESSION, authorize, format_governance, request_denial, review_policy
+@@ -155,14 +155,14 @@ class Turn:
+             r["status"] == "ok" or (r["status"] == "partial" and r.get("series_rows"))
+             or (r["status"] == "insufficient" and r.get("series_rows") == [] and r["plan"]["producto"]))]
+ 
+-    def prepare_chart(self, candidates, kind):
++    def prepare_chart(self, candidates, kind, *, rates=None):
+         for result in candidates:
+             denial = authorize("own_analysis" if result["scope"] == "propio" else "aggregate_balance")
+             if denial:
+                 return denial
+         try:
+             if self.variation:
+-                report = variation_report(candidates, self.variation.mode)
++                report = rates or variation_report(candidates, self.variation.mode, products=self.variation.products)
+                 chart = rate_chart(report, self.variation.graph_kind)
+                 self.trace.records.append({"event": "percentage_derived", "agent": "data_analytics",
+                                            "mode": self.variation.mode, "result_ids": chart["result_ids"],
+@@ -179,15 +179,39 @@ class Turn:
+         return {"status": "chart", "result_ids": chart["result_ids"], "title": chart["title"],
+                 "type": chart["type"], "source": chart["source"]}
+ 
+-    def graph_percentage(self, candidates):
++    def graph_percentage(self, candidates, *, rates=None):
+         ids = [r["id"] for r in candidates]
+         self.trace.records.append({"event": "graph_selection", "agent": "orquestador", "result_ids": ids})
+         self.trace.record("agent_started", "data_graph")
+-        self.trace.records.append({"event": "graph_input", "agent": "data_graph", "result_ids": ids,
+-                                   "results": [compact_result(r) for r in candidates]})
+-        self.prepare_chart(candidates, self.variation.graph_kind)
++        graph_input = {"event": "graph_input", "agent": "data_graph", "result_ids": ids,
++                       "results": [compact_result(r) for r in candidates]}
++        if rates is not None:
++            graph_input["crecimiento"] = {s["name"]: s["y"] for s in rates["series"]}
++        self.trace.records.append(graph_input)
++        self.prepare_chart(candidates, self.variation.graph_kind, rates=rates)
+         self.trace.record("tool_completed", "data_graph", "preparar_grafica")
+ 
++    def shown_balance_candidates(self, known, ids):
++        requested = set(self.variation.products)
++        eligible = {}
++        for key, result in known.items():
++            if result.get("agent") == "data_analytics" and result["plan"]["conjunto"] == "saldos":
++                rows = balance_rows(result) or ()
++                products = {row["producto"] for row in rows}
++                if products and (not requested or products & requested):
++                    eligible[key] = (result, products & requested if requested else products)
++        selected = [eligible[key] for key in ids if key in eligible]
++        if not selected:
++            return []
++        signatures = {signature(result, balances=True) for result, _ in selected}
++        if requested and len(signatures) == 1:
++            covered = set().union(*(products for _, products in selected))
++            for result, products in reversed(list(eligible.values())):
++                if not products & covered and signature(result, balances=True) in signatures:
++                    selected.append((result, products))
++                    covered.update(products)
++        return [result for result, _ in selected]
++
+     def reuse_variation(self):
+         from .response_layout import PresentationChoice
+ 
+@@ -195,28 +219,57 @@ class Turn:
+             return None
+         if self.variation.followup == "tasas":
+             ids = self.memory.get("variation_scope", {}).get("result_ids", [])
++        elif self.variation.followup == "saldos_mostrados":
++            ids = self.memory.get("balance_chart", {}).get("result_ids") or self.memory.get("last_ids", [])
+         else:
+             ids = self.memory.get("last_ids") or self.memory.get("balance_chart", {}).get("result_ids", [])
+         known = {r["id"]: r for r in self.memory.get("results", [])}
+         self.trace.record("agent_started", "orquestador")
+-        if not ids or any(key not in known for key in ids):
++        shown = self.variation.followup == "saldos_mostrados"
++        if shown:
++            candidates = self.shown_balance_candidates(known, ids)
++            if not candidates:
++                return "No hay saldos verificados de los productos solicitados en la conversación."
++        elif not ids or any(key not in known for key in ids):
+             return "Indica los productos y el periodo para calcular su variación porcentual."
+-        candidates = [known[key] for key in ids]
++        else:
++            candidates = [known[key] for key in ids]
+         for result in candidates:
+             denial = authorize("own_analysis" if result["scope"] == "propio" else "aggregate_balance")
+             if denial:
+                 return denial["message"]
++        rates = None
++        if shown:
++            try:
++                rates = variation_report(candidates, self.variation.mode, products=self.variation.products)
++            except ValueError as error:
++                return str(error)
++            start, end = rates["cuts"][0], rates["cuts"][-1]
++            months = self.variation.months
++            years = self.variation.years
++            if ((months and (months[0], months[-1]) != (int(start[-2:]), int(end[-2:])))
++                    or (years and set(years) != {start[:4], end[:4]})):
++                return "Los saldos verificados del chat no cubren el periodo solicitado."
++            first = int(self.variation.mode == "mensual")
++            complete = {s["name"] for s in rates["series"] if all(v is not None for v in s["y"][first:])}
++            requested = self.variation.products or tuple(s["name"] for s in rates["series"])
++            missing = [name for name in requested if name not in complete]
++            if missing:
++                return f"Faltan saldos compatibles o una base válida para calcular el crecimiento de {', '.join(missing)}."
++            ids = rates["result_ids"]
++            self.trace.records.append({"event": "variation_reused", "agent": "orquestador",
++                                       "result_ids": ids, "products": list(requested), "sql_executed": False})
+         self.results.extend(candidates)
+         self.presentation_choice = PresentationChoice(
+             formato="grafica" if self.variation.plot else "prosa", resultados=ids)
+         if self.variation.plot:
+-            self.graph_percentage(candidates)
++            self.graph_percentage(candidates, rates=rates)
+         return ""
+ 
+     def revise_balance_chart(self, question):
+         """El hub resuelve ediciones explícitas de la última gráfica visible de saldos."""
+         from .document_credit import plain
+-        from .charts import PRODUCT_COLORS, signature
++        from .charts import PRODUCT_COLORS
+         from .response_layout import PresentationChoice
+ 
+         text = plain(question).strip(" ¿?¡!.\t\n")
+diff --git a/banco_agentes/response_layout.py b/banco_agentes/response_layout.py
+index 1c65a96..ff20340 100644
+--- a/banco_agentes/response_layout.py
++++ b/banco_agentes/response_layout.py
+@@ -296,9 +296,11 @@ def make_layout(turn, results, question):
+             if balance_chart and balance_chart.get("rate_mode") and not variation.calculation:
+                 rates = balance_chart
+             else:
+-                rates = variation_report(results, variation.mode, include_calculation=variation.calculation)
++                rates = variation_report(results, variation.mode, include_calculation=variation.calculation,
++                                         products=variation.products)
+             turn.variation_scope = {"result_ids": rates["result_ids"], "rate_mode": variation.mode}
+-            conclusion = getattr(turn, "chart_notice", "") or variation_text(rates, variation.formula, compare=variation.compare)
++            conclusion = getattr(turn, "chart_notice", "") or variation_text(
++                rates, variation.formula, compare=variation.compare, show_max=variation.show_max)
+         except ValueError as error:
+             conclusion = str(error) if results else ""
+     elif purchases and (objective == "mayor" or not results[0]["rows"]):
+diff --git a/banco_agentes/variation.py b/banco_agentes/variation.py
+index cbe77ac..62cc442 100644
+--- a/banco_agentes/variation.py
++++ b/banco_agentes/variation.py
+@@ -25,6 +25,10 @@ class VariationRequest:
+     followup: str = ""
+     compare: bool = False
+     calculation: bool = False
++    products: tuple = ()
++    months: tuple = ()
++    years: tuple = ()
++    show_max: bool = False
+ 
+     @property
+     def graph_kind(self):
+@@ -34,6 +38,7 @@ class VariationRequest:
+ 
+ 
+ def variation_request(question, previous_mode=None, *, has_balances=False):
++    from .presentation import MONTHS
+     from .semantics import PRODUCTS
+ 
+     text = "".join(c for c in unicodedata.normalize("NFKD", question.casefold())
+@@ -66,12 +71,25 @@ def variation_request(question, previous_mode=None, *, has_balances=False):
+     if balance and growth and "absolut" not in text and (explicit_rate or monthly or full_period
+                                                         or "crecimiento" in text and (plot or formula)):
+         compare = bool(re.search(r"compar|\b(?:brecha|diferencia)\b", text))
++        previous_balances = re.search(
++            r"\b(?:estos|esos|aquellos) saldos\b|\bsaldos (?:ya )?(?:mostrad[oa]s|consultad[oa]s|"
++            r"guardad[oa]s|anteriores|previos|que (?:ya )?(?:mostraste|consultaste))\b", text)
++        filters = re.search(r"\b(?:segmentos?|personas?|pf|pm|codigo|filtros?)\b", text)
++        if previous_balances and not filters:
++            selected_products = tuple(dict.fromkeys(p.upper() for p in re.findall(rf"\b(?:{products})\b", text)))
++            named = {i for i, name in enumerate(MONTHS) if name and re.search(rf"\b{name}\b", text)}
++            numeric = {int(m) for m in re.findall(r"\b20\d{2}-(0[1-9]|1[0-2])\b", text)}
++            years = tuple(dict.fromkeys(re.findall(r"\b20\d{2}\b", text)))
++            return VariationRequest("mensual" if monthly else "periodo", plot, kind, formula,
++                                    followup="saldos_mostrados", compare=compare, calculation=calculation,
++                                    products=selected_products, months=tuple(sorted(named | numeric)), years=years,
++                                    show_max=bool(re.search(r"\b(?:crecio|aumento|subio) mas\b|\bmayor crecimiento\b", text)))
+         return VariationRequest("mensual" if monthly else "periodo", plot, kind, formula,
+                                 compare=compare, calculation=calculation)
+     return None
+ 
+ 
+-def variation_report(results, mode, *, include_calculation=False):
++def variation_report(results, mode, *, include_calculation=False, products=()):
+     from .charts import balance_rows, balance_chart
+ 
+     if not results or any(result.get("agent") != "data_analytics" for result in results):
+@@ -82,6 +100,8 @@ def variation_report(results, mode, *, include_calculation=False):
+     # Un agregado calculado con importes omitidos no sirve como saldo completo de un corte.
+     complete = [[dict(row, valor=None) if raw.get("observados", 0) < raw.get("filas", 0) else row
+                  for row, raw in zip(block, result["rows"], strict=True)] for block, result in zip(rows, results)]
++    if products:
++        complete = [[row for row in block if row["producto"] in products] for block in complete]
+     base = balance_chart(results, complete, "barras", require_value=False)
+     cuts = base["series"][0]["x"]
+     if len(cuts) < 2:
+@@ -128,7 +148,7 @@ def rate_chart(report, kind):
+     return {**report, "type": kind, "points": points}
+ 
+ 
+-def variation_text(report, formula, *, compare=False):
++def variation_text(report, formula, *, compare=False, show_max=False):
+     from .presentation import decimal_text, month_text
+ 
+     cuts = report["cuts"]
+@@ -144,6 +164,13 @@ def variation_text(report, formula, *, compare=False):
+     text = sentence + ". " + " ".join(items)
+     if report["rate_mode"] == "periodo":
+         rates = [Decimal(s["y"][0]) for s in report["series"] if s["y"][0] is not None]
++        if show_max and len(rates) == len(report["series"]) and len(rates) > 1:
++            maximum = max(rates)
++            leaders = [s["name"] for s in report["series"] if Decimal(s["y"][0]) == maximum]
++            if len(leaders) == 1:
++                text += f" {leaders[0]} fue el producto que más creció, con {decimal_text(maximum)} %."
++            else:
++                text += f" {' y '.join(leaders)} comparten el mayor crecimiento, con {decimal_text(maximum)} %."
+         if len(rates) >= 2:
+             text += f" La brecha{' entre la tasa mayor y la menor' if len(rates) > 2 else ''} es de {decimal_text(max(rates) - min(rates))} puntos porcentuales."
+         elif len(report["series"]) > 1:
+diff --git a/tests/test_variation.py b/tests/test_variation.py
+index e6fce28..82a218a 100644
+--- a/tests/test_variation.py
++++ b/tests/test_variation.py
+@@ -17,9 +17,53 @@ BALANCES = {
+     "AHORRO": (24870000, 25118700, 25369887, 25400000, 26000000, 26397018),
+ }
+ INLINE_CALCULATION = "¿Cuál creció más en porcentaje, AHORRO o CHEQUES, entre enero y junio de 2026? Muéstrame el cálculo"
++SHOWN_GROWTH = ("Con los saldos ya mostrados, calcula el crecimiento porcentual de CHEQUES, TDC y AHORRO entre "
++                "el cierre de enero y el de junio de 2026. Muestra los tres en una gráfica e indica cuál creció más.")
+ 
+ 
+ class VariationTests(unittest.TestCase):
++    def test_shown_balances_reuse_three_products_and_reject_missing_or_different_period(self):
++        figures = {**BALANCES, "TDC": (10000, 10100, 10400, 10500, 10900, 11237)}
++
++        def query(plan, *, quality=False):
++            evidence = simulated_query(plan, quality=quality)
++            for row, value in zip(evidence["rows"], figures[plan["producto"]], strict=True):
++                row["valor"] = str(value)
++            return evidence
++
++        with patch("banco_agentes.general_agents.create_model",
++                   side_effect=lambda name, *a, **kw: WorkflowModel(model="simulado", agent=name)) as model, \
++                patch("banco_agentes.general_agents.execute_plan", side_effect=query) as sql, \
++                TestClient(create_app(audit_path=None), base_url="http://localhost") as client:
++            client.post("/api/login", json={"username": "analista", "password": "AnalistaDemo!2026"}).raise_for_status()
++            cid = client.post("/api/conversations").json()["conversation_id"]
++
++            def ask(question):
++                response = client.post("/api/chat", json={"question": question, "conversation_id": cid})
++                response.raise_for_status()
++                return response.json()
++
++            monthly = ask("Grafica en línea los saldos de CHEQUES, TDC y AHORRO de enero a junio de 2026")["charts"][0]
++            self.assertEqual(sql.call_count, 3)
++            model.reset_mock()
++            growth = ask(SHOWN_GROWTH)
++            chart = growth["charts"][0]
++            self.assertEqual(chart["result_ids"], monthly["result_ids"])
++            self.assertEqual({s["name"]: s["y"] for s in chart["series"]},
++                             {"CHEQUES": ["6.14"], "TDC": ["12.37"], "AHORRO": ["6.14"]})
++            self.assertIn("TDC fue el producto que más creció", growth["answer"])
++            self.assertIn("data_graph", growth["agents"])
++            for question, detail in (
++                (SHOWN_GROWTH.replace("AHORRO", "C_PERSONAL"), "C_PERSONAL"),
++                (SHOWN_GROWTH.replace("enero", "febrero"), "no cubren el periodo solicitado"),
++            ):
++                rejected = ask(question)
++                self.assertEqual(rejected["charts"], [])
++                self.assertIn(detail, rejected["answer"])
++                self.assertNotIn("producto que más creció", rejected["answer"])
++            self.assertEqual(sql.call_count, 3)
++            model.assert_not_called()
++
+     def test_inline_calculation_uses_the_requested_period_and_prints_both_substitutions(self):
+         request = variation_request(INLINE_CALCULATION, previous_mode="mensual", has_balances=True)
+         self.assertEqual(request.mode, "periodo")

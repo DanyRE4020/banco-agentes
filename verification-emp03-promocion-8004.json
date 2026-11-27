@@ -1,0 +1,749 @@
+{
+  "estado": "restaurado",
+  "logs": "C:\\Users\\Didi\\AppData\\Local\\Temp\\banco-promocion-emp03-8004-kqts46bz",
+  "respaldo_verificado": {
+    "respaldo": "C:\\Users\\Didi\\Documents\\banco-agentes-respaldo-pre-emp03-20261124\\MANIFEST-SHA256.json",
+    "respaldo_sha256": "ab77b6264b892c8e5535922fedc58b9b6fc7fb25dbdab121ac17baf5edeb3081",
+    "archivos_verificados": 281,
+    "candidato": "C:\\Users\\Didi\\Documents\\banco-agentes-emp03-8004-20261124",
+    "diff": "C:\\Users\\Didi\\Documents\\banco-agentes-emp03-8004-20261124\\verification-emp03-promocion.diff",
+    "diff_sha256": "1b5a5db410a7ea3a0dc42123541a7d936479b90690e8494b0ef1852dd74b1f39",
+    "archivos_emp03": [
+      "banco_agentes/conversation.py",
+      "banco_agentes/executive_reports.py",
+      "banco_agentes/general_agents.py",
+      "banco_agentes/report_pdf.py",
+      "banco_agentes/web.py",
+      "banco_agentes/web_assets/app.js",
+      "tests/test_executive_reports.py"
+    ],
+    "sha256_sin_cambio": {
+      "banco_agentes/governance.py": "5bc1fd304ca86996f5ddf3acb7464d1fc17b78dc25496b48bfff2ef026c95b6c",
+      "banco_agentes/employee_flow.py": "b6d903fd0fc9a1618e1e1b265cea248fa9dad471496848798721234f36084b46",
+      "tests/test_employee_governance.py": "dda482e7288f70de7687d52f2c1ad9235d7f5ac610fd2db840460d78a3f30b9a",
+      "banco_agentes/presentation.py": "8ed0042f51e9d0fa15677551f145fe0f8acbd4de6270997bacac84425660c1a7",
+      "banco_agentes/response_layout.py": "fb504edaacdd41acbf7c947a25a3c55087f8989f1bc5dc353bdd5b857da77b7e"
+    }
+  },
+  "pid_original": 44000,
+  "corte_original": "C:\\Users\\Didi\\Documents\\banco-agentes-etapa2-prueba-20261123",
+  "volumen_postgresql": "banco-agentes_postgres_data 2026-11-10T01:05:09Z",
+  "registro_web": "C:\\Users\\Didi\\Documents\\banco-agentes\\config\\auth_users.local.json",
+  "control_sql": {
+    "base": "banco",
+    "rol": "banco_lectura",
+    "solo_lectura": true,
+    "conteo": 5000,
+    "saldos": {
+      "AHORRO": {
+        "2026-01": "24869409.64",
+        "2026-02": "25366797.97",
+        "2026-03": "25620466.23",
+        "2026-04": "25876671.29",
+        "2026-05": "26135438.28",
+        "2026-06": "26396792.87"
+      },
+      "CHEQUES": {
+        "2026-01": "50161513.37",
+        "2026-02": "51164743.90",
+        "2026-03": "51676391.38",
+        "2026-04": "52193155.46",
+        "2026-05": "52715087.18",
+        "2026-06": "53242238.44"
+      },
+      "TDC": {
+        "2026-01": "321107411.34",
+        "2026-02": "330740634.01",
+        "2026-03": "338016928.12",
+        "2026-04": "345453300.69",
+        "2026-05": "353053273.29",
+        "2026-06": "360820445.53"
+      }
+    },
+    "tasas": {
+      "AHORRO": "6.14",
+      "CHEQUES": "6.14",
+      "TDC": "12.37"
+    }
+  },
+  "origen_candidato": {
+    "archivo": "C:\\Users\\Didi\\Documents\\banco-agentes-emp03-8004-20261124\\banco_agentes\\__init__.py",
+    "pid": 40236,
+    "carpeta": "C:\\Users\\Didi\\Documents\\banco-agentes-emp03-8004-20261124"
+  },
+  "pruebas": {
+    "chat": {
+      "conteo": {
+        "http": 200,
+        "trace_id": "66e3e9dcd60a482f96890a8faefb1baa",
+        "pregunta": "¿Cuántos clientes únicos hay en total en el catálogo de clientes?",
+        "respuesta": "Se registran 5.000 clientes del conjunto consultado en el catálogo disponible.\n\nDatos sintéticos.",
+        "graficas": [],
+        "eventos": [
+          {
+            "event": "model_call",
+            "agent": "orquestador",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          },
+          {
+            "event": "model_call",
+            "agent": "data_analytics",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          },
+          {
+            "event": "validated_plan",
+            "agent": "data_analytics",
+            "status": "ok",
+            "sql_executed": true,
+            "plan": {
+              "metrica": "clientes",
+              "conjunto": "clientes",
+              "desde": "",
+              "hasta": "",
+              "producto": "",
+              "alcance": "global",
+              "persona": "",
+              "segmento": "",
+              "agrupar": [],
+              "campo": "num_cte",
+              "codigo": 0,
+              "base": "total",
+              "minimo": null,
+              "maximo": null,
+              "regla": ""
+            }
+          },
+          {
+            "event": "tool_completed",
+            "agent": "data_analytics",
+            "tool": "consultar_datos"
+          },
+          {
+            "event": "model_call",
+            "agent": "data_analytics",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          },
+          {
+            "event": "tool_completed",
+            "agent": "orquestador",
+            "tool": "data_analytics"
+          },
+          {
+            "event": "model_call",
+            "agent": "orquestador",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          }
+        ]
+      },
+      "saldos": {
+        "http": 200,
+        "trace_id": "6f938310da334edfaacf627fbac793a6",
+        "pregunta": "Muestra una gráfica de líneas con el saldo total al cierre por mes de CHEQUES, TDC y AHORRO de enero a junio de 2026. Conserva cada producto como una serie separada.",
+        "respuesta": "De enero a junio de 2026, CHEQUES pasó de 50,16 a 53,24, TDC de 321,11 a 360,82 y AHORRO de 24,87 a 26,40 millones.\n\nDatos sintéticos. Los importes no tienen moneda asignada.",
+        "graficas": [
+          {
+            "type": "linea",
+            "title": "Total de saldos",
+            "x_label": "Mes",
+            "y_label": "Total",
+            "period": "2026-01 a 2026-06",
+            "units": "Importe sintético, moneda sin definir",
+            "source": "cfg.fact_sdos_captacoloca_m",
+            "citations": [
+              "referencias/002_generar_cuentas_y_saldos_enero_2026 (1).sql:4-43",
+              "referencias/003_generar_transacciones_y_saldos_feb_jun_2026 (1).sql:4-23",
+              "referencias/003_generar_transacciones_y_saldos_feb_jun_2026 (1).sql:324-342"
+            ],
+            "points": [
+              {
+                "label": "CHEQUES / 2026-01",
+                "x": null,
+                "y": "50161513.37",
+                "result_id": "R2"
+              },
+              {
+                "label": "CHEQUES / 2026-02",
+                "x": null,
+                "y": "51164743.90",
+                "result_id": "R2"
+              },
+              {
+                "label": "CHEQUES / 2026-03",
+                "x": null,
+                "y": "51676391.38",
+                "result_id": "R2"
+              },
+              {
+                "label": "CHEQUES / 2026-04",
+                "x": null,
+                "y": "52193155.46",
+                "result_id": "R2"
+              },
+              {
+                "label": "CHEQUES / 2026-05",
+                "x": null,
+                "y": "52715087.18",
+                "result_id": "R2"
+              },
+              {
+                "label": "CHEQUES / 2026-06",
+                "x": null,
+                "y": "53242238.44",
+                "result_id": "R2"
+              },
+              {
+                "label": "TDC / 2026-01",
+                "x": null,
+                "y": "321107411.34",
+                "result_id": "R3"
+              },
+              {
+                "label": "TDC / 2026-02",
+                "x": null,
+                "y": "330740634.01",
+                "result_id": "R3"
+              },
+              {
+                "label": "TDC / 2026-03",
+                "x": null,
+                "y": "338016928.12",
+                "result_id": "R3"
+              },
+              {
+                "label": "TDC / 2026-04",
+                "x": null,
+                "y": "345453300.69",
+                "result_id": "R3"
+              },
+              {
+                "label": "TDC / 2026-05",
+                "x": null,
+                "y": "353053273.29",
+                "result_id": "R3"
+              },
+              {
+                "label": "TDC / 2026-06",
+                "x": null,
+                "y": "360820445.53",
+                "result_id": "R3"
+              },
+              {
+                "label": "AHORRO / 2026-01",
+                "x": null,
+                "y": "24869409.64",
+                "result_id": "R4"
+              },
+              {
+                "label": "AHORRO / 2026-02",
+                "x": null,
+                "y": "25366797.97",
+                "result_id": "R4"
+              },
+              {
+                "label": "AHORRO / 2026-03",
+                "x": null,
+                "y": "25620466.23",
+                "result_id": "R4"
+              },
+              {
+                "label": "AHORRO / 2026-04",
+                "x": null,
+                "y": "25876671.29",
+                "result_id": "R4"
+              },
+              {
+                "label": "AHORRO / 2026-05",
+                "x": null,
+                "y": "26135438.28",
+                "result_id": "R4"
+              },
+              {
+                "label": "AHORRO / 2026-06",
+                "x": null,
+                "y": "26396792.87",
+                "result_id": "R4"
+              }
+            ],
+            "series": [
+              {
+                "name": "CHEQUES",
+                "color": "#007478",
+                "x": [
+                  "2026-01",
+                  "2026-02",
+                  "2026-03",
+                  "2026-04",
+                  "2026-05",
+                  "2026-06"
+                ],
+                "y": [
+                  "50161513.37",
+                  "51164743.90",
+                  "51676391.38",
+                  "52193155.46",
+                  "52715087.18",
+                  "53242238.44"
+                ],
+                "result_ids": [
+                  "R2",
+                  "R2",
+                  "R2",
+                  "R2",
+                  "R2",
+                  "R2"
+                ]
+              },
+              {
+                "name": "TDC",
+                "color": "#c53656",
+                "x": [
+                  "2026-01",
+                  "2026-02",
+                  "2026-03",
+                  "2026-04",
+                  "2026-05",
+                  "2026-06"
+                ],
+                "y": [
+                  "321107411.34",
+                  "330740634.01",
+                  "338016928.12",
+                  "345453300.69",
+                  "353053273.29",
+                  "360820445.53"
+                ],
+                "result_ids": [
+                  "R3",
+                  "R3",
+                  "R3",
+                  "R3",
+                  "R3",
+                  "R3"
+                ]
+              },
+              {
+                "name": "AHORRO",
+                "color": "#3459a6",
+                "x": [
+                  "2026-01",
+                  "2026-02",
+                  "2026-03",
+                  "2026-04",
+                  "2026-05",
+                  "2026-06"
+                ],
+                "y": [
+                  "24869409.64",
+                  "25366797.97",
+                  "25620466.23",
+                  "25876671.29",
+                  "26135438.28",
+                  "26396792.87"
+                ],
+                "result_ids": [
+                  "R4",
+                  "R4",
+                  "R4",
+                  "R4",
+                  "R4",
+                  "R4"
+                ]
+              }
+            ],
+            "schema_version": 2,
+            "result_ids": [
+              "R2",
+              "R3",
+              "R4"
+            ],
+            "metric": "total"
+          }
+        ],
+        "eventos": [
+          {
+            "event": "model_call",
+            "agent": "orquestador",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          },
+          {
+            "event": "model_call",
+            "agent": "data_analytics",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          },
+          {
+            "event": "validated_plan",
+            "agent": "data_analytics",
+            "status": "ok",
+            "sql_executed": true,
+            "plan": {
+              "metrica": "total",
+              "conjunto": "saldos",
+              "desde": "2026-01",
+              "hasta": "2026-06",
+              "producto": "CHEQUES",
+              "alcance": "global",
+              "persona": "",
+              "segmento": "",
+              "agrupar": [
+                "mes",
+                "producto"
+              ],
+              "campo": "saldo_mes",
+              "codigo": 0,
+              "base": "total",
+              "minimo": null,
+              "maximo": null,
+              "regla": "",
+              "periodos": [
+                202601,
+                202602,
+                202603,
+                202604,
+                202605,
+                202606
+              ]
+            }
+          },
+          {
+            "event": "tool_completed",
+            "agent": "data_analytics",
+            "tool": "consultar_datos"
+          },
+          {
+            "event": "model_call",
+            "agent": "data_analytics",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          },
+          {
+            "event": "validated_plan",
+            "agent": "data_analytics",
+            "status": "ok",
+            "sql_executed": true,
+            "plan": {
+              "metrica": "total",
+              "conjunto": "saldos",
+              "desde": "2026-01",
+              "hasta": "2026-06",
+              "producto": "TDC",
+              "alcance": "global",
+              "persona": "",
+              "segmento": "",
+              "agrupar": [
+                "mes",
+                "producto"
+              ],
+              "campo": "saldo_mes",
+              "codigo": 0,
+              "base": "total",
+              "minimo": null,
+              "maximo": null,
+              "regla": "",
+              "periodos": [
+                202601,
+                202602,
+                202603,
+                202604,
+                202605,
+                202606
+              ]
+            }
+          },
+          {
+            "event": "tool_completed",
+            "agent": "data_analytics",
+            "tool": "consultar_datos"
+          },
+          {
+            "event": "model_call",
+            "agent": "data_analytics",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          },
+          {
+            "event": "validated_plan",
+            "agent": "data_analytics",
+            "status": "ok",
+            "sql_executed": true,
+            "plan": {
+              "metrica": "total",
+              "conjunto": "saldos",
+              "desde": "2026-01",
+              "hasta": "2026-06",
+              "producto": "AHORRO",
+              "alcance": "global",
+              "persona": "",
+              "segmento": "",
+              "agrupar": [
+                "mes",
+                "producto"
+              ],
+              "campo": "saldo_mes",
+              "codigo": 0,
+              "base": "total",
+              "minimo": null,
+              "maximo": null,
+              "regla": "",
+              "periodos": [
+                202601,
+                202602,
+                202603,
+                202604,
+                202605,
+                202606
+              ]
+            }
+          },
+          {
+            "event": "tool_completed",
+            "agent": "data_analytics",
+            "tool": "consultar_datos"
+          },
+          {
+            "event": "model_call",
+            "agent": "data_analytics",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          },
+          {
+            "event": "tool_completed",
+            "agent": "orquestador",
+            "tool": "data_analytics"
+          },
+          {
+            "event": "model_call",
+            "agent": "orquestador",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          },
+          {
+            "event": "model_call",
+            "agent": "data_graph",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          },
+          {
+            "event": "tool_completed",
+            "agent": "data_graph",
+            "tool": "preparar_grafica"
+          },
+          {
+            "event": "model_call",
+            "agent": "data_graph",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          },
+          {
+            "event": "tool_completed",
+            "agent": "orquestador",
+            "tool": "data_graph"
+          },
+          {
+            "event": "model_call",
+            "agent": "orquestador",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          }
+        ]
+      },
+      "crecimiento": {
+        "http": 200,
+        "trace_id": "43fae0a58d35437282bef318a41b70e3",
+        "pregunta": "Calcula el crecimiento porcentual del saldo total de enero a junio de 2026 para cada uno de estos tres productos: CHEQUES, TDC y AHORRO. Compara las tres tasas en una sola gráfica de barras. Comprueba antes de responder que la gráfica incluya una barra para cada producto.",
+        "respuesta": "Crecimiento del periodo entre enero de 2026 y junio de 2026. CHEQUES: 6,14 %.\n\nGraph no preparó una gráfica compatible con todos los resultados seleccionados. Se presenta la evidencia disponible en tabla.\n\nDatos sintéticos. Los importes no tienen moneda asignada.",
+        "graficas": [],
+        "eventos": [
+          {
+            "event": "model_call",
+            "agent": "orquestador",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          },
+          {
+            "event": "model_call",
+            "agent": "data_analytics",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          },
+          {
+            "event": "validated_plan",
+            "agent": "data_analytics",
+            "status": "ok",
+            "sql_executed": true,
+            "plan": {
+              "metrica": "total",
+              "conjunto": "saldos",
+              "desde": "2026-01",
+              "hasta": "2026-06",
+              "producto": "CHEQUES",
+              "alcance": "global",
+              "persona": "",
+              "segmento": "",
+              "agrupar": [
+                "mes"
+              ],
+              "campo": "saldo_mes",
+              "codigo": 0,
+              "base": "total",
+              "minimo": null,
+              "maximo": null,
+              "regla": "",
+              "periodos": [
+                202601,
+                202602,
+                202603,
+                202604,
+                202605,
+                202606
+              ]
+            }
+          },
+          {
+            "event": "tool_completed",
+            "agent": "data_analytics",
+            "tool": "consultar_datos"
+          },
+          {
+            "event": "model_call",
+            "agent": "data_analytics",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          },
+          {
+            "event": "tool_completed",
+            "agent": "orquestador",
+            "tool": "data_analytics"
+          },
+          {
+            "event": "model_call",
+            "agent": "orquestador",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          },
+          {
+            "event": "tool_completed",
+            "agent": "orquestador",
+            "tool": "data_graph"
+          },
+          {
+            "event": "model_call",
+            "agent": "orquestador",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          },
+          {
+            "event": "model_call",
+            "agent": "data_analytics",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          },
+          {
+            "event": "tool_completed",
+            "agent": "data_analytics",
+            "tool": "consultar_datos"
+          },
+          {
+            "event": "model_call",
+            "agent": "data_analytics",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          },
+          {
+            "event": "tool_completed",
+            "agent": "orquestador",
+            "tool": "data_analytics"
+          },
+          {
+            "event": "model_call",
+            "agent": "orquestador",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          },
+          {
+            "event": "tool_completed",
+            "agent": "orquestador",
+            "tool": "data_graph"
+          },
+          {
+            "event": "model_call",
+            "agent": "orquestador",
+            "provider": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "status": "completed"
+          }
+        ]
+      }
+    },
+    "misma_conversacion": "691e9fb3e79a4ab1be3b522a038d1116",
+    "inicio_sesion_http": [
+      200,
+      200
+    ],
+    "etapa": "crecimiento",
+    "ok": false,
+    "error_tipo": "RuntimeError",
+    "error": "crecimiento: la gráfica difiere del SELECT de control.",
+    "usuario_temporal_retirado": true
+  },
+  "fallo": "RuntimeError",
+  "motivo": "crecimiento: la gráfica difiere del SELECT de control.",
+  "origen_activo": {
+    "archivo": "C:\\Users\\Didi\\Documents\\banco-agentes-etapa2-prueba-20261123\\banco_agentes\\__init__.py",
+    "pid": 42840,
+    "carpeta": "C:\\Users\\Didi\\Documents\\banco-agentes-etapa2-prueba-20261123"
+  },
+  "volumen_postgresql_intacto": true,
+  "comprobacion_final": {
+    "corte_activo": "Etapa 2",
+    "http": 200,
+    "motivo": "Analytics ejecut? un plan de crecimiento solo para CHEQUES. Graph no devolvi? la gr?fica de los tres productos.",
+    "pdf_generado_en_8004": false,
+    "registro_cambio": "Se restaur? el arranque desde la carpeta de Etapa 2 con el mismo entorno y volumen."
+  },
+  "suite": {
+    "estable": {
+      "aprobadas": 305,
+      "total": 305,
+      "log": "banco-emp03-promocion-suite-antes.log"
+    },
+    "candidato": {
+      "aprobadas": 308,
+      "total": 309,
+      "log": "banco-emp03-promocion-suite-despues.log"
+    },
+    "repeticion_candidato": {
+      "aprobadas": 308,
+      "total": 309,
+      "log": "banco-emp03-promocion-suite-repeticion.log"
+    },
+    "emp03": "4/4",
+    "incidencia": "Langfuse: marcas de tiempo de inicio y fin iguales, reproducido en el estable."
+  }
+}

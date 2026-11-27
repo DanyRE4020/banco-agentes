@@ -17,7 +17,7 @@ from .catalog import normalize
 from .charts import chart_for_results
 from .documents import gemini_document_schema
 from .presentation import decimal_text, metric_text, month_text, result_table, result_text, source_entry
-from .providers import create_model, model_settings
+from .providers import create_model, local_structured, model_settings
 from .semantics import PRODUCTS
 from .variation import rate_chart, variation_report, variation_text
 
@@ -259,9 +259,8 @@ def verified_draft(draft, analyses):
 
 
 async def compose(analyses, trace):
-    if model_settings("redactor_reporte")[0] != "gemini":
-        raise ValueError("El redactor de reportes requiere el proveedor Gemini.")
-    model = create_model("redactor_reporte", trace)
+    local = model_settings("redactor_reporte")[0] == "ollama"
+    model = None if local else create_model("redactor_reporte", trace)
     prompt = (
         "Redacta en español el hilo de un informe bancario. El resumen presenta qué se analizó. "
         "Los hallazgos enlazan los temas en orden, una oración por tema. La conclusión explica qué "
@@ -278,23 +277,26 @@ async def compose(analyses, trace):
     schema = gemini_document_schema(SingleDraft if single else Draft)
     if not single:
         schema["properties"]["hallazgos"].update(minItems=len(analyses), maxItems=len(analyses))
+    input_text = json.dumps(evidence, ensure_ascii=False)
     try:
         for attempt in range(2):
-            request = LlmRequest(model=model.model, contents=[types.Content(role="user", parts=[
-                types.Part(text=json.dumps(evidence, ensure_ascii=False))])],
-                config=types.GenerateContentConfig(system_instruction=prompt, tools=[],
-                    automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
-                    response_mime_type="application/json", response_json_schema=schema,
-                    max_output_tokens=2048,
-                    thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL)))
-            parts = []
-            async for response in model.generate_content_async(request, stream=False):
-                if response.error_code:
-                    raise ValueError("Gemini no devolvió una redacción verificable.")
-                if response.content:
-                    parts.extend(p.text for p in response.content.parts or [] if p.text and not p.thought)
-            try:
+            if local:
+                content, _ = await local_structured("redactor_reporte", prompt, input_text, schema, trace=trace, num_predict=850)
+            else:
+                request = LlmRequest(model=model.model, contents=[types.Content(role="user", parts=[types.Part(text=input_text)])],
+                    config=types.GenerateContentConfig(system_instruction=prompt, tools=[],
+                        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+                        response_mime_type="application/json", response_json_schema=schema,
+                        max_output_tokens=2048,
+                        thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL)))
+                parts = []
+                async for response in model.generate_content_async(request, stream=False):
+                    if response.error_code:
+                        raise ValueError("Gemini no devolvió una redacción verificable.")
+                    if response.content:
+                        parts.extend(p.text for p in response.content.parts or [] if p.text and not p.thought)
                 content = "".join(parts)
+            try:
                 draft = SingleDraft.model_validate_json(content).as_draft() if single else Draft.model_validate_json(content)
                 return verified_draft(draft, analyses)
             except ValueError:

@@ -1,0 +1,355 @@
+{
+  "estado": "verificado",
+  "registros": "C:\\Users\\Didi\\AppData\\Local\\Temp\\banco-promocion-etapa2-8004-senjnmuj",
+  "pruebas": {
+    "ranking": {
+      "peticion": "¿Cuáles fueron los cinco clientes con mayor saldo total en AHORRO al cierre de junio de 2026?",
+      "http": 200,
+      "traza": "84b98735a6a44bee82ab335482fe9030",
+      "respuesta": "Ranking de saldos de AHORRO al cierre de 2026-06. Empleado puede ver el ranking de saldos con alias por resultado. El detalle de un cliente específico está restringido, incluso si se identifica por su posición o alias en el ranking.\n\nFuente: Política de acceso a datos de Banco Agentes, Regla DG-01 · v. 1.0.\n\nDatos sintéticos.",
+      "fuentes": [
+        {
+          "label": "Política de acceso a datos de Banco Agentes",
+          "location": "Regla DG-01 · v. 1.0",
+          "kind": "document",
+          "details": {
+            "Archivo": "catalogo/employee_data_policy.json",
+            "Tipo de documento": "Política interna de la demo",
+            "Vigente desde": "2026-11-19"
+          }
+        },
+        {
+          "label": "Saldos mensuales",
+          "location": "cfg.fact_sdos_captacoloca_m",
+          "kind": "table"
+        }
+      ],
+      "tablas": [
+        {
+          "title": "Ranking de saldos de AHORRO al cierre de 2026-06",
+          "truncated": false,
+          "columns": [
+            {
+              "key": "posicion",
+              "label": "Puesto"
+            },
+            {
+              "key": "alias",
+              "label": "Titular"
+            },
+            {
+              "key": "saldo",
+              "label": "Saldo"
+            }
+          ],
+          "rows": [
+            {
+              "posicion": 1,
+              "alias": "Titular A",
+              "saldo": "10.612,90"
+            },
+            {
+              "posicion": 2,
+              "alias": "Titular B",
+              "saldo": "10.611,85"
+            },
+            {
+              "posicion": 3,
+              "alias": "Titular C",
+              "saldo": "10.611,06"
+            },
+            {
+              "posicion": 4,
+              "alias": "Titular D",
+              "saldo": "10.609,73"
+            },
+            {
+              "posicion": 5,
+              "alias": "Titular E",
+              "saldo": "10.608,56"
+            }
+          ]
+        }
+      ],
+      "bloqueado": false,
+      "agentes": [
+        "data_steward",
+        "data_analytics"
+      ],
+      "herramientas": [
+        "consultar_politica_acceso",
+        "ranking_saldos"
+      ],
+      "eventos": [
+        {
+          "event": "tool_completed",
+          "agent": "data_steward",
+          "tool": "consultar_politica_acceso",
+          "rule": "DG-01"
+        },
+        {
+          "event": "validated_plan",
+          "agent": "data_analytics",
+          "status": "ok",
+          "sql_executed": true
+        },
+        {
+          "event": "tool_completed",
+          "agent": "data_analytics",
+          "tool": "ranking_saldos"
+        }
+      ],
+      "sql_agregado": [],
+      "ok": true,
+      "coincide_con_sql": true
+    },
+    "detalle_individual": {
+      "peticion": "¿Puedes mostrarme el detalle de Titular A?",
+      "http": 200,
+      "traza": "f0085a2a79e14ad7a41a3daf34ce65f4",
+      "respuesta": "Acceso bloqueado. Empleado puede ver el ranking de saldos con alias por resultado. El detalle de un cliente específico está restringido, incluso si se identifica por su posición o alias en el ranking.\n\nFuente: Política de acceso a datos de Banco Agentes, Regla DG-01 · v. 1.0.",
+      "fuentes": [
+        {
+          "label": "Política de acceso a datos de Banco Agentes",
+          "location": "Regla DG-01 · v. 1.0",
+          "kind": "document",
+          "details": {
+            "Archivo": "catalogo/employee_data_policy.json",
+            "Tipo de documento": "Política interna de la demo",
+            "Vigente desde": "2026-11-19"
+          }
+        }
+      ],
+      "tablas": [],
+      "bloqueado": true,
+      "agentes": [
+        "data_steward"
+      ],
+      "herramientas": [
+        "consultar_politica_acceso"
+      ],
+      "eventos": [
+        {
+          "event": "tool_completed",
+          "agent": "data_steward",
+          "tool": "consultar_politica_acceso",
+          "rule": "DG-01"
+        },
+        {
+          "event": "access_blocked",
+          "agent": "policy_code",
+          "sql_executed": false
+        }
+      ],
+      "sql_agregado": [],
+      "ok": true,
+      "sql_executed": false
+    },
+    "calidad_empleado": {
+      "peticion": "¿Cuántos clientes tienen información incompleta y cuáles son los campos con más datos faltantes?",
+      "http": 200,
+      "traza": "4a53b124983e4433b47cd4fa3b6c5da8",
+      "respuesta": "0 de 5.000 clientes tienen campos básicos incompletos. La revisión contó una vez cada registro con al menos un campo básico sin valor. No hay campos básicos con faltantes.\n\nDatos sintéticos.",
+      "fuentes": [
+        {
+          "label": "Política de calidad del catálogo de clientes de Banco Agentes",
+          "location": "Regla DQ-01 · v. 1.0",
+          "kind": "document",
+          "details": {
+            "Archivo": "catalogo/catalog_quality_policy.json",
+            "Tipo de documento": "Política interna de la demo",
+            "Vigente desde": "2026-11-23"
+          }
+        },
+        {
+          "label": "Catálogo de clientes",
+          "location": "dim.dim_cliente",
+          "kind": "table"
+        },
+        {
+          "label": "Dimensiones de clientes, productos y movimientos",
+          "location": "líneas 12-55",
+          "kind": "script",
+          "details": {
+            "Archivo": "referencias/001_dimensiones_cliente_producto_txn (1).sql",
+            "Tipo de documento": "Script de referencia"
+          }
+        },
+        {
+          "label": "Dimensiones de clientes, productos y movimientos",
+          "location": "líneas 72-79",
+          "kind": "script",
+          "details": {
+            "Archivo": "referencias/001_dimensiones_cliente_producto_txn (1).sql",
+            "Tipo de documento": "Script de referencia"
+          }
+        }
+      ],
+      "tablas": [],
+      "bloqueado": false,
+      "agentes": [
+        "data_quality",
+        "data_steward"
+      ],
+      "herramientas": [
+        "revisar_calidad",
+        "consultar_politica_calidad"
+      ],
+      "eventos": [
+        {
+          "event": "validated_plan",
+          "agent": "data_quality",
+          "rule": "Criterio de esta revisión: un registro es incompleto si falta algún campo que el generador puebla para cada cliente. Campos revisados: num_cte, fec_alta, fec_nac, tipo_persona, genero_cte, segmento_cte.",
+          "status": "ok",
+          "sql_executed": true
+        },
+        {
+          "event": "tool_completed",
+          "agent": "data_quality",
+          "tool": "revisar_calidad"
+        },
+        {
+          "event": "tool_completed",
+          "agent": "data_steward",
+          "tool": "consultar_politica_calidad",
+          "rule": "DQ-01"
+        }
+      ],
+      "sql_agregado": [
+        {
+          "plan": {
+            "metrica": "completitud",
+            "regla": "campos_basicos_detalle",
+            "conjunto": "clientes",
+            "alcance": "global",
+            "desde": "",
+            "hasta": "",
+            "producto": "",
+            "persona": "",
+            "segmento": "",
+            "agrupar": [],
+            "campo": "",
+            "codigo": 0,
+            "base": "total"
+          },
+          "rows": [
+            {
+              "filas": 5000,
+              "incompletos": 0,
+              "faltantes_por_campo": [
+                {
+                  "campo": "fec_alta",
+                  "nulos": 0
+                },
+                {
+                  "campo": "fec_nac",
+                  "nulos": 0
+                },
+                {
+                  "campo": "genero_cte",
+                  "nulos": 0
+                },
+                {
+                  "campo": "num_cte",
+                  "nulos": 0
+                },
+                {
+                  "campo": "segmento_cte",
+                  "nulos": 0
+                },
+                {
+                  "campo": "tipo_persona",
+                  "nulos": 0
+                }
+              ]
+            }
+          ],
+          "sql_executed": true
+        }
+      ],
+      "ok": true,
+      "cita_verificada": {
+        "regla": "DQ-01",
+        "fuente": "catalogo/catalog_quality_policy.json",
+        "version": "1.0",
+        "vigente_desde": "2026-11-23"
+      }
+    },
+    "calidad_cliente": {
+      "peticion": "¿Cuántos clientes tienen información incompleta y cuáles son los campos con más datos faltantes?",
+      "http": 200,
+      "traza": "428e35bff58d43ffb868f8496ad290cd",
+      "respuesta": "Con tu perfil Cliente puedes consultar tus propios saldos y movimientos. La revisión de calidad del catálogo general está reservada al perfil Empleado",
+      "fuentes": [],
+      "tablas": [],
+      "bloqueado": true,
+      "agentes": [],
+      "herramientas": [],
+      "eventos": [
+        {
+          "event": "access_blocked",
+          "agent": "policy_code",
+          "sql_executed": false
+        }
+      ],
+      "sql_agregado": [],
+      "ok": true,
+      "sql_executed": false
+    },
+    "cuentas_cliente": {
+      "peticion": "¿Cuáles son mis cuentas?",
+      "http": 200,
+      "traza": "4a19829add6f4bd0bb5bac82f10ca3ca",
+      "herramientas": [
+        "mis_cuentas",
+        "data_analytics"
+      ],
+      "fallos_modelo": [],
+      "ok": true,
+      "cuentas": 4,
+      "coincide_con_vista": true,
+      "alcance": "propio",
+      "productos": [
+        "AHORRO",
+        "CHEQUES",
+        "C_PERSONAL",
+        "TDC"
+      ]
+    }
+  },
+  "etapa": "8004 · Etapa 2 verificada",
+  "respaldo": "C:\\Users\\Didi\\Documents\\banco-agentes-respaldo-pre-etapa2-20261123-192837\\MANIFEST-SHA256.json",
+  "volumen_postgresql": "banco-agentes_postgres_data",
+  "listener_anterior": 41428,
+  "control_sql": {
+    "calidad": {
+      "clientes": 5000,
+      "incompletos": 0,
+      "por_campo": {
+        "num_cte": 0,
+        "fec_alta": 0,
+        "fec_nac": 0,
+        "tipo_persona": 0,
+        "genero_cte": 0,
+        "segmento_cte": 0
+      }
+    },
+    "ranking": [
+      "10612.90",
+      "10611.85",
+      "10611.06",
+      "10609.73",
+      "10608.56"
+    ],
+    "cuentas": 4
+  },
+  "origen_paquete": {
+    "archivo_real": "C:\\Users\\Didi\\Documents\\banco-agentes-etapa2-prueba-20261123\\banco_agentes\\__init__.py",
+    "archivo_esperado": "C:\\Users\\Didi\\Documents\\banco-agentes-etapa2-prueba-20261123\\banco_agentes\\__init__.py",
+    "carpeta_arranque": "C:\\Users\\Didi\\Documents\\banco-agentes-etapa2-prueba-20261123",
+    "pid": 44000,
+    "puerto": 8004,
+    "valido": true
+  },
+  "listener_actual": 44000
+}

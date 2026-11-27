@@ -1,0 +1,376 @@
+{
+  "kind": "cards_dictionary",
+  "source_sha256": "6f41741fc04c2449516d0abcfb7f0667195c53ded158370ed6d9dd61ddea64d2",
+  "limitation": "Solo definiciones de variables de tarjetas; no hay registros para calcular métricas.",
+  "entries": [
+    {
+      "id": "cards:VINTAGE",
+      "kind": "cards_dictionary",
+      "name": "VINTAGE",
+      "description": "Variable que indica el mes y año de Booking de la cuenta en el formato AAAAMM. Debería tener valores desde 202401 (Enero 2024) a 202609 (Septiembre 2026).",
+      "minimum": "202401",
+      "maximum": "202609",
+      "rules": [
+        "Debería tener valores desde 202401 (Enero 2024) a 202609 (Septiembre 2026)."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 2
+      }
+    },
+    {
+      "id": "cards:STRATEGY",
+      "kind": "cards_dictionary",
+      "name": "STRATEGY",
+      "description": "Variable que indica bajo que estrategia de adquisición se bookeo la cuenta. Los valores que puede tomar la vairable son:\n- Si VINTAGE tiene un valor entre 202401 y 202405, el valor de esta variable es \"14.Recalibration 1.0\".\n- Si VINTAGE tiene un valor entre 202406 y 202507, el valor de esta variable es \"15.Recalibration 2.0\".\n- Si VINTAGE tiene un valor entre 202508 y 202510, el valor de esta variable es \"r.Reca champ\".\n- Si VINTAGE tiene un valor entre 202511 y 202607, el valor de esta variable es \"r.Reca champ\" con probabilidad del 70% y \"DARIA 1.6\" con probabilidad de 30%.\n- Si VINTAGE tiene un valor entre 202608 y 202609, el valor de esta variable es \"r.Reca champ\" con probabilidad del 50% y \"DARIA 2.0\" con probabilidad de 50%.",
+      "minimum": "NA",
+      "maximum": "NA",
+      "rules": [
+        "Los valores que puede tomar la vairable son:",
+        "- Si VINTAGE tiene un valor entre 202401 y 202405, el valor de esta variable es \"14.Recalibration 1.0\".",
+        "- Si VINTAGE tiene un valor entre 202406 y 202507, el valor de esta variable es \"15.Recalibration 2.0\".",
+        "- Si VINTAGE tiene un valor entre 202508 y 202510, el valor de esta variable es \"r.Reca champ\".",
+        "- Si VINTAGE tiene un valor entre 202511 y 202607, el valor de esta variable es \"r.Reca champ\" con probabilidad del 70% y \"DARIA 1.6\" con probabilidad de 30%.",
+        "- Si VINTAGE tiene un valor entre 202608 y 202609, el valor de esta variable es \"r.Reca champ\" con probabilidad del 50% y \"DARIA 2.0\" con probabilidad de 50%."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 3
+      }
+    },
+    {
+      "id": "cards:STRATEGY_SEGMENT",
+      "kind": "cards_dictionary",
+      "name": "STRATEGY_SEGMENT",
+      "description": "Variable que indica a que segmento pertenece el Booking dentro de cada estrategia de adquisición. Las posibilidades son:\n- Si STRATEGY es \"14.Recalibration 1.0\" o STRATEGY es \"15.Recalibration 2.0\" o STRATEGY es \"r.Reca champ\", STRATEGY_SEGMENT puede tomar un valor de entre: (\"Brands-NonPayroll-OffUs&LE \", \"Brands-NonPayroll-OnUs\", \"Brands-Payroll-OffUs&LE\", \"Brands-Payroll-OnUs\", \"Costco\", \"HomeDepot & Affinity\", \"Priority & Affluent\").\n- Si STRATEGY es \"DARIA 1.6\" o STRATEGY es \"DARIA 2.0\", STRATEGY_SEGMENT puede tomar un valor de entre: (\"AAC Off Us Non-Payroll \", \"AAC Off Us Payroll\", \"AAC On Us\", \"Affinity\", \"Affluent\", \"Costco - Young <31\", \"Costco - Non-LE\", \"Costco - LE\", \"Home Depot - Young <31\", \"Home Depot - LE\", \"Home Depot - Non-LE\", \"LE Commun. & NTR\", \"LE Inq Only & No Hit\", \"LE Thin\", \"Priority Qualified\", \"Young < 25\", \"Young 25-30\").",
+      "minimum": "NA",
+      "maximum": "NA",
+      "rules": [
+        "- Si STRATEGY es \"14.Recalibration 1.0\" o STRATEGY es \"15.Recalibration 2.0\" o STRATEGY es \"r.Reca champ\", STRATEGY_SEGMENT puede tomar un valor de entre: (\"Brands-NonPayroll-OffUs&LE \", \"Brands-NonPayroll-OnUs\", \"Brands-Payroll-OffUs&LE\", \"Brands-Payroll-OnUs\", \"Costco\", \"HomeDepot & Affinity\", \"Priority & Affluent\").",
+        "- Si STRATEGY es \"DARIA 1.6\" o STRATEGY es \"DARIA 2.0\", STRATEGY_SEGMENT puede tomar un valor de entre: (\"AAC Off Us Non-Payroll \", \"AAC Off Us Payroll\", \"AAC On Us\", \"Affinity\", \"Affluent\", \"Costco - Young <31\", \"Costco - Non-LE\", \"Costco - LE\", \"Home Depot - Young <31\", \"Home Depot - LE\", \"Home Depot - Non-LE\", \"LE Commun."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 4
+      }
+    },
+    {
+      "id": "cards:PRODUCT",
+      "kind": "cards_dictionary",
+      "name": "PRODUCT",
+      "description": "Variable que indica el tipo de producto con el que se Bookeo la cuenta. La variable puede tomar un valor de entre: (\"Affinity\", \"Clasica\", \"Conquista\", \"Costco\", \"Descubre\", \"Explora\", \"Home Depot\", \"Joy\", \"Oro\", \"Platinum\", \"Teleton\", \"Beyond\").",
+      "minimum": "NA",
+      "maximum": "NA",
+      "rules": [
+        "La variable puede tomar un valor de entre: (\"Affinity\", \"Clasica\", \"Conquista\", \"Costco\", \"Descubre\", \"Explora\", \"Home Depot\", \"Joy\", \"Oro\", \"Platinum\", \"Teleton\", \"Beyond\")."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 5
+      }
+    },
+    {
+      "id": "cards:CHANNEL",
+      "kind": "cards_dictionary",
+      "name": "CHANNEL",
+      "description": "Variable que indica por que Canal se Bookeo la cuenta. La variable puede tomar un valor de entre de entre: (\"Aeropuerto\", \"Affinity\", \"Beyond/Prestige\", \"Branch\", \"Costco\", \"F2F\", \"Home Depot\", \"Internet\", \"One Click\", \"Others\", \"TMK\", \"Turismo\").",
+      "minimum": "NA",
+      "maximum": "NA",
+      "rules": [
+        "La variable puede tomar un valor de entre de entre: (\"Aeropuerto\", \"Affinity\", \"Beyond/Prestige\", \"Branch\", \"Costco\", \"F2F\", \"Home Depot\", \"Internet\", \"One Click\", \"Others\", \"TMK\", \"Turismo\")."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 6
+      }
+    },
+    {
+      "id": "cards:AGE_TAG",
+      "kind": "cards_dictionary",
+      "name": "AGE_TAG",
+      "description": "Variable que indica la edad del cliente al momento del Bookeo de la cuenta. La variable puede tomar un valor de entre: (\"01| Young < 25\", \"02| Young 25-30\", \"03| Mature >30\").",
+      "minimum": "NA",
+      "maximum": "NA",
+      "rules": [
+        "La variable puede tomar un valor de entre: (\"01| Young < 25\", \"02| Young 25-30\", \"03| Mature >30\")."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 7
+      }
+    },
+    {
+      "id": "cards:SCORE_TAG",
+      "kind": "cards_dictionary",
+      "name": "SCORE_TAG",
+      "description": "Variable que indica el valor de Score de adquisición que se le asigno al cliente al momento de la aplicación de la cuenta Bookeada. Las posibilidades son:\n- Si STRATEGY es \"14.Recalibration 1.0\" o STRATEGY es \"15.Recalibration 2.0\" o STRATEGY es \"r.Reca champ\", SCORE_TAG puede tomar un valor de entre: (\"<130\", \"130-140\", \"141-150\", \"151-160\", \"161-170\", \"171-180\", \"181-190\", \"190+\").\n- Si STRATEGY es \"DARIA 1.6\" o STRATEGY es \"DARIA 2.0\", SCORE_TAG puede tomar un valor de entre: (\"a.<=154\", \"b.155-159\", \"c.160-164\", \"d.165-169\", \"e.170-174\", \"f.175-189\", \"g.190-199\", \"h.200-204\", \"i.205+\").",
+      "minimum": "NA",
+      "maximum": "NA",
+      "rules": [
+        "- Si STRATEGY es \"14.Recalibration 1.0\" o STRATEGY es \"15.Recalibration 2.0\" o STRATEGY es \"r.Reca champ\", SCORE_TAG puede tomar un valor de entre: (\"<130\", \"130-140\", \"141-150\", \"151-160\", \"161-170\", \"171-180\", \"181-190\", \"190+\").",
+        "- Si STRATEGY es \"DARIA 1.6\" o STRATEGY es \"DARIA 2.0\", SCORE_TAG puede tomar un valor de entre: (\"a.<=154\", \"b.155-159\", \"c.160-164\", \"d.165-169\", \"e.170-174\", \"f.175-189\", \"g.190-199\", \"h.200-204\", \"i.205+\")."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 8
+      }
+    },
+    {
+      "id": "cards:MOB",
+      "kind": "cards_dictionary",
+      "name": "MOB",
+      "description": "Variable que indica el mes de información de performance relativo a la fecha de Booking indicada en VINTAGE. La variable sólo puede tomar valores enteros positivos. Los valores que puede tomar la variable se asignan de la siguiente manera:\n- Si VINTAGE=202401 entonces MOB puede tomar un valor de entre (0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32).\n- Si VINTAGE=202402 entonces MOB puede tomar un valor de entre (0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31).\n- Si VINTAGE=202403 entonces MOB puede tomar un valor de entre (0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30).\n.\n.\n.\n- Si VINTAGE=202607 entonces MOB puede tomar un valor de entre (0,1,2).\n- Si VINTAGE=202608 entonces MOB puede tomar un valor de entre (0,1).\n- Si VINTAGE=202609 entonces MOB puede tomar un valor de entre (0).",
+      "minimum": "0",
+      "maximum": "32",
+      "rules": [
+        "La variable sólo puede tomar valores enteros positivos.",
+        "Los valores que puede tomar la variable se asignan de la siguiente manera:",
+        "- Si VINTAGE=202401 entonces MOB puede tomar un valor de entre (0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32).",
+        "- Si VINTAGE=202402 entonces MOB puede tomar un valor de entre (0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31).",
+        "- Si VINTAGE=202403 entonces MOB puede tomar un valor de entre (0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30).",
+        "- Si VINTAGE=202607 entonces MOB puede tomar un valor de entre (0,1,2).",
+        "- Si VINTAGE=202608 entonces MOB puede tomar un valor de entre (0,1).",
+        "- Si VINTAGE=202609 entonces MOB puede tomar un valor de entre (0)."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 9
+      }
+    },
+    {
+      "id": "cards:ACCOUNTS",
+      "kind": "cards_dictionary",
+      "name": "ACCOUNTS",
+      "description": "Variable que indica la cantidad de cuentas con las mismas características en VINTAGE, STRATEGY, STRATEGY_SEGMENT, PRODUCT, CHANNEL, AGE_TAG y SCORE_TAG, en el mes de información de performance MOB. La variable debe ser un número entero positivo.",
+      "minimum": "0",
+      "maximum": "99999999999999",
+      "rules": [
+        "La variable debe ser un número entero positivo."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 10
+      }
+    },
+    {
+      "id": "cards:CREDITLINESAMTS",
+      "kind": "cards_dictionary",
+      "name": "CREDITLINESAMTS",
+      "description": "Variable que indica la suma de las líneas de crédito de las cuentas con las mismas características en VINTAGE, STRATEGY, STRATEGY_SEGMENT, PRODUCT, CHANNEL, AGE_TAG y SCORE_TAG, en el mes de información de performance MOB. La variable debe ser un número entero positivo.",
+      "minimum": "0",
+      "maximum": "99999999999999",
+      "rules": [
+        "La variable debe ser un número entero positivo."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 11
+      }
+    },
+    {
+      "id": "cards:ENRACCTS",
+      "kind": "cards_dictionary",
+      "name": "ENRACCTS",
+      "description": "Variable que indica la cantidad de las cuentas con saldos con las mismas características en VINTAGE, STRATEGY, STRATEGY_SEGMENT, PRODUCT, CHANNEL, AGE_TAG y SCORE_TAG, en el mes de información de performance MOB. La variable debe ser un número entero positivo.",
+      "minimum": "0",
+      "maximum": "99999999999999",
+      "rules": [
+        "La variable debe ser un número entero positivo."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 12
+      }
+    },
+    {
+      "id": "cards:OVER30ACCTS",
+      "kind": "cards_dictionary",
+      "name": "OVER30ACCTS",
+      "description": "Variable que indica la cantidad de las cuentas que se fueron a Over30 con las mismas características en VINTAGE, STRATEGY, STRATEGY_SEGMENT, PRODUCT, CHANNEL, AGE_TAG y SCORE_TAG, en el mes de información de performance MOB. La variable debe ser un número entero positivo.",
+      "minimum": "0",
+      "maximum": "99999999999999",
+      "rules": [
+        "La variable debe ser un número entero positivo."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 13
+      }
+    },
+    {
+      "id": "cards:OVER30AMTS",
+      "kind": "cards_dictionary",
+      "name": "OVER30AMTS",
+      "description": "Variable que indica la suma de los saldos de las cuentas que se fueron a Over30 con las mismas características en VINTAGE, STRATEGY, STRATEGY_SEGMENT, PRODUCT, CHANNEL, AGE_TAG y SCORE_TAG, en el mes de información de performance MOB. La variable debe ser un número real positivo.",
+      "minimum": "0",
+      "maximum": "99999999999999",
+      "rules": [
+        "La variable debe ser un número real positivo."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 14
+      }
+    },
+    {
+      "id": "cards:GCLAMTS",
+      "kind": "cards_dictionary",
+      "name": "GCLAMTS",
+      "description": "Variable que indica la suma de los saldos de las cuentas que se fueron a GCL (pérdida bruta) con las mismas características en VINTAGE, STRATEGY, STRATEGY_SEGMENT, PRODUCT, CHANNEL, AGE_TAG y SCORE_TAG, en el mes de información de performance MOB. La variable debe ser un número real positivo.",
+      "minimum": "0",
+      "maximum": "99999999999999",
+      "rules": [
+        "La variable debe ser un número real positivo."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 15
+      }
+    },
+    {
+      "id": "cards:NCLAMTS",
+      "kind": "cards_dictionary",
+      "name": "NCLAMTS",
+      "description": "Variable que indica la suma de los saldos de las cuentas que se fueron a pérdida neta (NCL) con las mismas características en VINTAGE, STRATEGY, STRATEGY_SEGMENT, PRODUCT, CHANNEL, AGE_TAG y SCORE_TAG, en el mes de información de performance MOB. La variable debe ser un número real positivo. Esta variable debe ser igual a GCLAMTS-RECOVERYAMTS.",
+      "minimum": "0",
+      "maximum": "99999999999999",
+      "rules": [
+        "La variable debe ser un número real positivo.",
+        "Esta variable debe ser igual a GCLAMTS-RECOVERYAMTS."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 16
+      }
+    },
+    {
+      "id": "cards:RECOVERYAMTS",
+      "kind": "cards_dictionary",
+      "name": "RECOVERYAMTS",
+      "description": "Variable que indica la suma de la cantidad recuperada de la pérdida bruta (GCL) de las cuentas que se fueron a pérdida bruta con las mismas características en VINTAGE, STRATEGY, STRATEGY_SEGMENT, PRODUCT, CHANNEL, AGE_TAG y SCORE_TAG, en el mes de información de performance MOB. La variable debe ser un número real positivo.",
+      "minimum": "0",
+      "maximum": "99999999999999",
+      "rules": [
+        "La variable debe ser un número real positivo."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 17
+      }
+    },
+    {
+      "id": "cards:ENRAMTS",
+      "kind": "cards_dictionary",
+      "name": "ENRAMTS",
+      "description": "Variable que indica la suma de los saldos de las cuentas con las mismas características en VINTAGE, STRATEGY, STRATEGY_SEGMENT, PRODUCT, CHANNEL, AGE_TAG y SCORE_TAG, en el mes de información de performance MOB. La variable debe ser un número real positivo.",
+      "minimum": "0",
+      "maximum": "99999999999999",
+      "rules": [
+        "La variable debe ser un número real positivo."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 18
+      }
+    },
+    {
+      "id": "cards:REVENUE",
+      "kind": "cards_dictionary",
+      "name": "REVENUE",
+      "description": "Variable que indica la suma de los revenues obtenidos de las cuentas que se fueron a Over30 con las mismas características en VINTAGE, STRATEGY, STRATEGY_SEGMENT, PRODUCT, CHANNEL, AGE_TAG y SCORE_TAG, en el mes de información de performance MOB. La variable debe ser un número real positivo.",
+      "minimum": "0",
+      "maximum": "99999999999999",
+      "rules": [
+        "La variable debe ser un número real positivo."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 19
+      }
+    },
+    {
+      "id": "cards:EXPENSES_ACQ",
+      "kind": "cards_dictionary",
+      "name": "EXPENSES_ACQ",
+      "description": "Variable que indica la suma de los gastos de adquisición para las cuentas con las mismas características en VINTAGE, STRATEGY, STRATEGY_SEGMENT, PRODUCT, CHANNEL, AGE_TAG y SCORE_TAG, en el mes de información de performance MOB. La variable debe ser un número real positivo. El valor debe ser igual a 0 para MOB diferente de 0.",
+      "minimum": "0",
+      "maximum": "99999999999999",
+      "rules": [
+        "La variable debe ser un número real positivo.",
+        "El valor debe ser igual a 0 para MOB diferente de 0."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 20
+      }
+    },
+    {
+      "id": "cards:EXPENSES_ECM_VAR",
+      "kind": "cards_dictionary",
+      "name": "EXPENSES_ECM_VAR",
+      "description": "Variable que indica la suma de los gastos variables de las cuentas con las mismas características en VINTAGE, STRATEGY, STRATEGY_SEGMENT, PRODUCT, CHANNEL, AGE_TAG y SCORE_TAG, en el mes de información de performance MOB. La variable debe ser un número real positivo. ",
+      "minimum": "0",
+      "maximum": "99999999999999",
+      "rules": [
+        "La variable debe ser un número real positivo."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 21
+      }
+    },
+    {
+      "id": "cards:EXPENSES_ECM_FIX",
+      "kind": "cards_dictionary",
+      "name": "EXPENSES_ECM_FIX",
+      "description": "Variable que indica la suma de los gastos fijos para las cuentas con las mismas características en VINTAGE, STRATEGY, STRATEGY_SEGMENT, PRODUCT, CHANNEL, AGE_TAG y SCORE_TAG, en el mes de información de performance MOB. La variable debe ser un número real positivo. ",
+      "minimum": "0",
+      "maximum": "99999999999999",
+      "rules": [
+        "La variable debe ser un número real positivo."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 22
+      }
+    },
+    {
+      "id": "cards:EXPENSES_TOTAL",
+      "kind": "cards_dictionary",
+      "name": "EXPENSES_TOTAL",
+      "description": "Variable que indica la suma de los gastos totales para las cuentas que se fueron a Over30 con las mismas características en VINTAGE, STRATEGY, STRATEGY_SEGMENT, PRODUCT, CHANNEL, AGE_TAG y SCORE_TAG, en el mes de información de performance MOB. La variable debe ser un número real positivo. Esta variable debe ser igual a la suma de EXPENSES_ACQ + EXPENSES_ECM_VAR + EXPENSES_ECM_FIX.",
+      "minimum": "0",
+      "maximum": "99999999999999",
+      "rules": [
+        "La variable debe ser un número real positivo.",
+        "Esta variable debe ser igual a la suma de EXPENSES_ACQ + EXPENSES_ECM_VAR + EXPENSES_ECM_FIX."
+      ],
+      "source": {
+        "file": "referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx",
+        "sheet": "Sheet1",
+        "row": 23
+      }
+    }
+  ]
+}

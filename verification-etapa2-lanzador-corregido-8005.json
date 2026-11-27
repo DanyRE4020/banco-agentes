@@ -1,0 +1,170 @@
+{
+  "estado": "verificado",
+  "registros": "C:\\Users\\Didi\\AppData\\Local\\Temp\\banco-etapa2-lanzador-corregido-8005-lvorn_ff",
+  "sha256_lanzador": "a5364e9ac4c550baf9617d305d820a43b68b101c422534458c4d37025c270e37",
+  "control_sql": [
+    [
+      1,
+      "10612.90"
+    ],
+    [
+      2,
+      "10611.85"
+    ],
+    [
+      3,
+      "10611.06"
+    ],
+    [
+      4,
+      "10609.73"
+    ],
+    [
+      5,
+      "10608.56"
+    ]
+  ],
+  "origen_paquete": {
+    "archivo_real": "C:\\Users\\Didi\\Documents\\banco-agentes-etapa2-prueba-20261123\\banco_agentes\\__init__.py",
+    "archivo_esperado": "C:\\Users\\Didi\\Documents\\banco-agentes-etapa2-prueba-20261123\\banco_agentes\\__init__.py",
+    "carpeta_arranque": "C:\\Users\\Didi\\Documents\\banco-agentes-etapa2-prueba-20261123",
+    "pid": 29584,
+    "puerto": 8005,
+    "valido": true
+  },
+  "listener": 29584,
+  "http": 200,
+  "traza": "0ef61475e7864a1f82b9e7867e1d017b",
+  "chat": {
+    "answer": "Ranking de saldos de AHORRO al cierre de 2026-06. Empleado puede ver el ranking de saldos con alias por resultado. El detalle de un cliente específico está restringido, incluso si se identifica por su posición o alias en el ranking.\n\nFuente: Política de acceso a datos de Banco Agentes, Regla DG-01 · v. 1.0.\n\nDatos sintéticos.",
+    "headers": [
+      "Puesto",
+      "Titular",
+      "Saldo"
+    ],
+    "rows": [
+      [
+        "1",
+        "Titular A",
+        "10.612,90"
+      ],
+      [
+        "2",
+        "Titular B",
+        "10.611,85"
+      ],
+      [
+        "3",
+        "Titular C",
+        "10.611,06"
+      ],
+      [
+        "4",
+        "Titular D",
+        "10.609,73"
+      ],
+      [
+        "5",
+        "Titular E",
+        "10.608,56"
+      ]
+    ]
+  },
+  "herramientas": [
+    "consultar_politica_acceso",
+    "ranking_saldos"
+  ],
+  "tablas_api": [
+    {
+      "title": "Ranking de saldos de AHORRO al cierre de 2026-06",
+      "truncated": false,
+      "columns": [
+        {
+          "key": "posicion",
+          "label": "Puesto"
+        },
+        {
+          "key": "alias",
+          "label": "Titular"
+        },
+        {
+          "key": "saldo",
+          "label": "Saldo"
+        }
+      ],
+      "rows": [
+        {
+          "posicion": 1,
+          "alias": "Titular A",
+          "saldo": "10.612,90"
+        },
+        {
+          "posicion": 2,
+          "alias": "Titular B",
+          "saldo": "10.611,85"
+        },
+        {
+          "posicion": 3,
+          "alias": "Titular C",
+          "saldo": "10.611,06"
+        },
+        {
+          "posicion": 4,
+          "alias": "Titular D",
+          "saldo": "10.609,73"
+        },
+        {
+          "posicion": 5,
+          "alias": "Titular E",
+          "saldo": "10.608,56"
+        }
+      ]
+    }
+  ],
+  "pares_api": [
+    [
+      1,
+      "10612.90"
+    ],
+    [
+      2,
+      "10611.85"
+    ],
+    [
+      3,
+      "10611.06"
+    ],
+    [
+      4,
+      "10609.73"
+    ],
+    [
+      5,
+      "10608.56"
+    ]
+  ],
+  "pares_chat": [
+    [
+      1,
+      "10612.90"
+    ],
+    [
+      2,
+      "10611.85"
+    ],
+    [
+      3,
+      "10611.06"
+    ],
+    [
+      4,
+      "10609.73"
+    ],
+    [
+      5,
+      "10608.56"
+    ]
+  ],
+  "listener_8004_antes": 41428,
+  "listener_8004_despues": 41428
+}

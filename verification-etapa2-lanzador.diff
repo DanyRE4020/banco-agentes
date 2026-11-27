@@ -1,0 +1,205 @@
+--- a/banco-promover-etapa2-8004.py
++++ b/banco-promover-etapa2-8004.py
+@@ -5,6 +5,7 @@
+ import importlib.util
+ import json
+ import os
++import secrets
+ from pathlib import Path
+ import subprocess
+ import sys
+@@ -22,16 +23,22 @@
+     return module
+ 
+ 
+-previous=load("previous_promotion","banco-promover-compras-mensual-trimestral-8004.py")
+-quality=load("emp02_checks","banco-verificar-emp02-8005.py")
+-checks=quality.m
+-stage=checks.stage
+-ops=checks.ops
+-TARGET=checks.TARGET
+-STABLE=previous.TARGET
+-REPORT=TARGET/"verification-etapa2-promocion-8004.json"
++PROJECT=Path("C:/Users/Didi/Documents/banco-agentes")
++TARGET=PROJECT.with_name("banco-agentes-etapa2-prueba-20261123")
++STABLE=PROJECT.with_name("banco-agentes-mensual-trimestral-control-20261120")
++FAILED_REPORT=TARGET/"verification-etapa2-promocion-8004.json"
++REPORT=TARGET/"verification-etapa2-promocion-corregida-8004.json"
++REPORT_8005=TARGET/"verification-etapa2-lanzador-corregido-8005.json"
+ HOST="http://127.0.0.1:8004"
+-check=checks.check
++
++# Los verificadores del proceso padre importan módulos del proyecto original.
++if sys.argv[1:2] != ["--serve"]:
++    previous=load("previous_promotion","banco-promover-compras-mensual-trimestral-8004.py")
++    quality=load("emp02_checks","banco-verificar-emp02-8005.py")
++    checks=quality.m
++    stage=checks.stage
++    ops=checks.ops
++    check=checks.check
+ 
+ 
+ def digest(path):
+@@ -77,26 +84,121 @@
+     previous.database_mount(backup)
+     check(not subprocess.check_output(["docker","ps","-q","--filter","label=banco-agentes-pruebas=etapa2"],text=True).strip(),
+           "La instancia de prueba aislada sigue activa.")
+-    prior_listener(backup["listener_anterior"])
+-    return backup
+-
+-
+-def serve(logs):
++    verification=json.loads(REPORT_8005.read_text(encoding="utf-8"))
++    check(verification["estado"]=="verificado" and verification["sha256_lanzador"]==digest(HERE)
++          and verification["origen_paquete"]["valido"],"El lanzador actual carece de una prueba aprobada en 8005.")
++
++    listener=ops.listener(8004)
++    if listener!=backup["listener_anterior"]:
++        last=json.loads(FAILED_REPORT.read_text(encoding="utf-8"))
++        rollback=last.get("reversion",{})
++        check(rollback.get("ok") and rollback.get("listener")==listener and Path(rollback.get("ruta",""))==STABLE
++              and last.get("respaldo")==backup["manifest"],"El listener no coincide con la reversión registrada.")
++    return {**backup,"listener_anterior":prior_listener(listener)}
++
++
++def serve(port,logs):
++    # --serve se ejecuta en un intérprete nuevo con -I. La carpeta se elige
++    # antes de cargar cualquier módulo de banco_agentes.
++    sys.path.insert(0,str(TARGET))
++    import banco_agentes
++
++    actual=Path(banco_agentes.__file__).resolve()
++    expected=(TARGET/"banco_agentes"/"__init__.py").resolve()
++    origin={"archivo_real":str(actual),"archivo_esperado":str(expected),"carpeta_arranque":str(Path.cwd().resolve()),
++            "pid":os.getpid(),"puerto":port,"valido":actual==expected and Path.cwd().resolve()==TARGET.resolve()}
++    (logs/"origen-paquete.json").write_text(json.dumps(origin,indent=2)+"\n",encoding="utf-8")
++    print(json.dumps(origin,ensure_ascii=False),flush=True)
++    if not origin["valido"]:
++        raise RuntimeError(f"Paquete incorrecto. Se esperaba {expected} y se cargó {actual}.")
++
++    from banco_agentes.web import create_app
+     import uvicorn
+-    real_run=uvicorn.run
+-    def bind(app,**options):
+-        options["port"]=8004
+-        return real_run(app,**options)
+-    uvicorn.run=bind
+-    stage.base.serve(logs)
+-
+-
+-def launch(env,logs):
++
++    uvicorn.run(create_app(audit_path=logs/"verification-web.jsonl",metrics_path=logs/"turn-metrics.jsonl"),
++                host="127.0.0.1",port=port)
++
++
++def launch(env,logs,port):
+     logs.mkdir()
+     with (logs/"stdout.log").open("wb") as stdout,(logs/"stderr.log").open("wb") as stderr:
+-        return subprocess.Popen([sys.executable,"-B",str(HERE),"--serve",str(logs)],cwd=TARGET,env=env,
++        return subprocess.Popen([sys.executable,"-I","-B",str(HERE),"--serve",str(port),str(logs)],cwd=TARGET,env=env,
+                                 stdin=subprocess.DEVNULL,stdout=stdout,stderr=stderr,
+                                 creationflags=subprocess.DETACHED_PROCESS|subprocess.CREATE_NEW_PROCESS_GROUP)
++
++
++def ready(child,logs,port,report):
++    path=logs/"origen-paquete.json"
++    expected=(TARGET/"banco_agentes"/"__init__.py").resolve()
++    try:
++        pid=ops.await_ready(child,port)
++    finally:
++        if path.is_file():
++            origin=report["origen_paquete"]=json.loads(path.read_text(encoding="utf-8"))
++            check(origin["valido"] and Path(origin["archivo_real"]).resolve()==expected
++                  and Path(origin["archivo_esperado"]).resolve()==expected and origin["puerto"]==port,
++                  "El proceso hijo resolvió un paquete distinto del candidato.")
++    check(report.get("origen_paquete",{}).get("pid")==pid,"El listener no coincide con el proceso que validó el paquete.")
++    return pid
++
++
++def verify_startup():
++    from banco_agentes.analytics import connect_readonly, connection_settings
++    from banco_agentes.auth import password_record
++
++    browser=load("ranking_browser","banco-diagnosticar-ranking-etapa2-8005.py")
++    logs=Path(tempfile.mkdtemp(prefix="banco-etapa2-lanzador-corregido-8005-"))
++    registry=logs/"registro-prueba.json"
++    output=logs/"candidato"
++    password=secrets.token_urlsafe(24)
++    report={"estado":"iniciando","registros":str(logs),"sha256_lanzador":digest(HERE)}
++    child=None
++    stable_pid=ops.listener(8004)
++    try:
++        check(not ops.listener(8005),"8005 está ocupado.")
++        settings=connection_settings()
++        with connect_readonly() as db:
++            check(checks.identity(db)==("banco_lectura","banco","on"),"El control requiere la base estable en solo lectura.")
++            expected=checks.ranking_reference(db)
++        report["control_sql"]=[[position,str(value)] for position,value in enumerate(expected,1)]
++        registry.write_text(json.dumps({"empleado_etapa2":{"rol":"Empleado","num_cte":None,**password_record(password)}}),
++                            encoding="utf-8")
++        env=os.environ.copy()
++        env.update({name:str(settings[key]) for key,name in checks.KEYS.items()})
++        env.update(BANCO_USERS_FILE=str(registry),PYTHONIOENCODING="utf-8",BANCO_MODEL_PROVIDER="gemini",
++                   BANCO_HUB_MODEL=stage.base.MODEL,BANCO_SPOKES_MODEL=stage.base.MODEL,REQUEST_TIMEOUT_SECONDS="420")
++        child=launch(env,output,8005)
++        report["listener"]=ready(child,output,8005,report)
++        result=subprocess.run([str(browser.NODE),"-e",browser.JS,str(browser.PLAYWRIGHT),str(browser.BROWSER)],
++                              input=json.dumps({"password":password,"question":checks.RANK},ensure_ascii=False),
++                              encoding="utf-8",capture_output=True,timeout=110)
++        check(result.returncode==0,"Falló el navegador: "+result.stderr.strip()[-350:])
++        run=json.loads(result.stdout)
++        api=run["api"]
++        report.update(http=run["http"],traza=api.get("trace_id"),chat=run["dom"],herramientas=api.get("tools",[]),
++                      tablas_api=api.get("tables",[]))
++        rows=api["tables"][0]["rows"] if api.get("tables") else []
++        chat=run["dom"]["rows"]
++        check(run["http"]==200 and not api["blocked"] and len(rows)==len(chat)==5
++              and [r["alias"] for r in rows]==[f"Titular {letter}" for letter in "ABCDE"]
++              and all(set(r)=={"posicion","alias","saldo"} for r in rows)
++              and chat==[[str(r["posicion"]),r["alias"],r["saldo"]] for r in rows],
++              "El chat no mostró cinco filas con alias y sin identificadores originales.")
++        pairs=[[r["posicion"],str(browser.money(r["saldo"]))] for r in rows]
++        check(pairs==report["control_sql"],"Posiciones o saldos distintos del SELECT de control.")
++        report.update(estado="verificado",pares_api=pairs,
++                      pares_chat=[[int(row[0]),str(browser.money(row[2]))] for row in chat])
++        return 0
++    except (Exception,KeyboardInterrupt) as error:
++        report.update(estado="fallo",error=str(error) if isinstance(error,RuntimeError) else type(error).__name__)
++        return 1
++    finally:
++        ops.stop_own(child)
++        registry.unlink(missing_ok=True)
++        report["listener_8004_antes"]=stable_pid
++        report["listener_8004_despues"]=ops.listener(8004)
++        stage.report_to(REPORT_8005,report)
++        print("8005 · "+report["estado"],flush=True)
+ 
+ 
+ def login(http,username,password,profile):
+@@ -238,8 +340,8 @@
+         check(switched,"No fue posible detener el corte anterior.")
+         ops.wait_for_free(8004)
+         path=logs/"candidato"
+-        child=launch(env,path)
+-        report["listener_actual"]=ops.await_ready(child,8004)
++        child=launch(env,path,8004)
++        report["listener_actual"]=ready(child,path,8004,report)
+         check(report["listener_actual"]!=pid,"8004 sigue en el proceso anterior.")
+         verify_employee((employee_user,employee_password),ranks,reference,path,report)
+         verify_client(client_password,expected,path,report)
+@@ -265,7 +367,11 @@
+ 
+ 
+ if __name__=="__main__":
+-    if sys.argv[1:2]==["--serve"]:
+-        serve(Path(sys.argv[2]))
++    if sys.argv[1:2]==["--serve"] and len(sys.argv)==4 and sys.argv[2] in {"8004","8005"}:
++        serve(int(sys.argv[2]),Path(sys.argv[3]))
++    elif sys.argv[1:]==["--solo-8005"]:
++        sys.exit(verify_startup())
++    elif len(sys.argv)==1:
++        sys.exit(main())
+     else:
+-        sys.exit(main())
++        sys.exit("Uso: banco-promover-etapa2-8004.py [--solo-8005]")

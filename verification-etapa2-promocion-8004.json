@@ -1,0 +1,225 @@
+{
+  "estado": "fallo",
+  "registros": "C:\\Users\\Didi\\AppData\\Local\\Temp\\banco-promocion-etapa2-8004-6rhwwq2d",
+  "pruebas": {
+    "ranking": {
+      "peticion": "¿Cuáles fueron los cinco clientes con mayor saldo total en AHORRO al cierre de junio de 2026?",
+      "http": 200,
+      "traza": "3f8cdbe3129b4a88ac923164e1c506a4",
+      "respuesta": "El saldo máximo de AHORRO al cierre de junio de 2026 es 10.612,90.\n\nSe registran 5.000 registros del conjunto consultado en el catálogo disponible.\n\nEl saldo total de AHORRO al cierre de junio de 2026 es 26.396.792,87.\n\nDatos sintéticos. Los importes no tienen moneda asignada.",
+      "fuentes": [
+        {
+          "label": "Saldos mensuales",
+          "location": "cfg.fact_sdos_captacoloca_m",
+          "kind": "table"
+        },
+        {
+          "label": "Generación de cuentas y saldos de enero",
+          "location": "líneas 4-43",
+          "kind": "script",
+          "details": {
+            "Archivo": "referencias/002_generar_cuentas_y_saldos_enero_2026 (1).sql",
+            "Tipo de documento": "Script de referencia"
+          }
+        },
+        {
+          "label": "Generación de movimientos y saldos de febrero a junio",
+          "location": "líneas 4-23",
+          "kind": "script",
+          "details": {
+            "Archivo": "referencias/003_generar_transacciones_y_saldos_feb_jun_2026 (1).sql",
+            "Tipo de documento": "Script de referencia"
+          }
+        },
+        {
+          "label": "Generación de movimientos y saldos de febrero a junio",
+          "location": "líneas 324-342",
+          "kind": "script",
+          "details": {
+            "Archivo": "referencias/003_generar_transacciones_y_saldos_feb_jun_2026 (1).sql",
+            "Tipo de documento": "Script de referencia"
+          }
+        },
+        {
+          "label": "Catálogo de clientes",
+          "location": "dim.dim_cliente",
+          "kind": "table"
+        },
+        {
+          "label": "Dimensiones de clientes, productos y movimientos",
+          "location": "líneas 12-55",
+          "kind": "script",
+          "details": {
+            "Archivo": "referencias/001_dimensiones_cliente_producto_txn (1).sql",
+            "Tipo de documento": "Script de referencia"
+          }
+        },
+        {
+          "label": "Dimensiones de clientes, productos y movimientos",
+          "location": "líneas 72-79",
+          "kind": "script",
+          "details": {
+            "Archivo": "referencias/001_dimensiones_cliente_producto_txn (1).sql",
+            "Tipo de documento": "Script de referencia"
+          }
+        }
+      ],
+      "tablas": [],
+      "bloqueado": false,
+      "agentes": [
+        "orquestador",
+        "data_analytics"
+      ],
+      "herramientas": [
+        "consultar_datos",
+        "consultar_reglas",
+        "data_analytics"
+      ],
+      "eventos": [
+        {
+          "event": "model_call",
+          "agent": "orquestador",
+          "status": "completed"
+        },
+        {
+          "event": "model_call",
+          "agent": "data_analytics",
+          "status": "completed"
+        },
+        {
+          "event": "validated_plan",
+          "agent": "data_analytics",
+          "status": "invalid_plan",
+          "sql_executed": false
+        },
+        {
+          "event": "tool_completed",
+          "agent": "data_analytics",
+          "tool": "consultar_datos"
+        },
+        {
+          "event": "model_call",
+          "agent": "data_analytics",
+          "status": "completed"
+        },
+        {
+          "event": "validated_plan",
+          "agent": "data_analytics",
+          "rule": null,
+          "status": "ok",
+          "sql_executed": true
+        },
+        {
+          "event": "tool_completed",
+          "agent": "data_analytics",
+          "tool": "consultar_datos"
+        },
+        {
+          "event": "model_call",
+          "agent": "data_analytics",
+          "status": "completed"
+        },
+        {
+          "event": "validated_plan",
+          "agent": "data_analytics",
+          "status": "invalid_plan",
+          "sql_executed": false
+        },
+        {
+          "event": "tool_completed",
+          "agent": "data_analytics",
+          "tool": "consultar_datos"
+        },
+        {
+          "event": "model_call",
+          "agent": "data_analytics",
+          "status": "completed"
+        },
+        {
+          "event": "validated_plan",
+          "agent": "data_analytics",
+          "rule": null,
+          "status": "ok",
+          "sql_executed": true
+        },
+        {
+          "event": "tool_completed",
+          "agent": "data_analytics",
+          "tool": "consultar_datos"
+        },
+        {
+          "event": "model_call",
+          "agent": "data_analytics",
+          "status": "completed"
+        },
+        {
+          "event": "validated_plan",
+          "agent": "data_analytics",
+          "rule": null,
+          "status": "ok",
+          "sql_executed": true
+        },
+        {
+          "event": "tool_completed",
+          "agent": "data_analytics",
+          "tool": "consultar_datos"
+        },
+        {
+          "event": "model_call",
+          "agent": "data_analytics",
+          "status": "completed"
+        },
+        {
+          "event": "tool_completed",
+          "agent": "data_analytics",
+          "tool": "consultar_reglas"
+        },
+        {
+          "event": "tool_completed",
+          "agent": "orquestador",
+          "tool": "data_analytics"
+        },
+        {
+          "event": "model_call",
+          "agent": "orquestador",
+          "status": "completed"
+        }
+      ],
+      "sql_agregado": []
+    }
+  },
+  "etapa": "8004 · corte estable restaurado",
+  "respaldo": "C:\\Users\\Didi\\Documents\\banco-agentes-respaldo-pre-etapa2-20261123-192837\\MANIFEST-SHA256.json",
+  "volumen_postgresql": "banco-agentes_postgres_data",
+  "listener_anterior": 38716,
+  "control_sql": {
+    "calidad": {
+      "clientes": 5000,
+      "incompletos": 0,
+      "por_campo": {
+        "num_cte": 0,
+        "fec_alta": 0,
+        "fec_nac": 0,
+        "tipo_persona": 0,
+        "genero_cte": 0,
+        "segmento_cte": 0
+      }
+    },
+    "ranking": [
+      "10612.90",
+      "10611.85",
+      "10611.06",
+      "10609.73",
+      "10608.56"
+    ],
+    "cuentas": 4
+  },
+  "listener_actual": 41428,
+  "etapa_fallo": "8004 · ranking",
+  "error": "El ranking enmascarado no coincide con el SELECT de control.",
+  "reversion": {
+    "ok": true,
+    "listener": 41428,
+    "ruta": "C:\\Users\\Didi\\Documents\\banco-agentes-mensual-trimestral-control-20261120"
+  }
+}

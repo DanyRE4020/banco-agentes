@@ -43,6 +43,13 @@ def requested_accounts(text):
         r"\b(?:cuentas?|num_cta)\s*(?:numero\s*)?[=:# ]*(\d+)\b", normalize(text)))
 
 
+def foreign_client_alias_requested(question, session):
+    if session is None or session.profile != "Cliente":
+        return False
+    aliases = set(re.findall(r"\bcliente_[a-z0-9]+(?:_[a-z0-9]+)*\b", normalize(question)))
+    return bool(aliases - {normalize(session.principal or "")})
+
+
 def technical_catalog_requested(question):
     return bool(requested_definition_fields(question) or re.search(
         r"\b(?:catalogo tecnico|diccionario de (?:variables|datos|tarjetas)|ddl|esquema sql)\b", normalize(question)))
@@ -64,11 +71,13 @@ def customer_completeness_rule(question):
         r"[¿¡\s]*(?:cuantos clientes (?:tienen|presentan|hay con)|cuenta los clientes con)"
         r"\s+(?:informacion incompleta|datos incompletos|registros incompletos)"
         r"(?:\s+(?:en (?:sus|los) registros|del catalogo general))?"
-        r"(?P<detalle>\s+y cuales son los campos con mas datos faltantes)?[?!. ]*",
+        r"(?P<detalle>\s+y cuales son los campos con mas datos faltantes)?"
+        r"(?:(?:[?!.]\s*|\s+y\s+)(?P<cita>(?:cita|indica|menciona) la regla de completitud"
+        r"(?: que aplicaste| aplicada)?))?[?!. ]*",
         normalize(question),
     )
     if match:
-        return CUSTOMER_COMPLETENESS_DETAIL if match["detalle"] else "campos_basicos"
+        return CUSTOMER_COMPLETENESS_DETAIL if match["detalle"] or match["cita"] else "campos_basicos"
     return None
 
 
@@ -89,7 +98,7 @@ def employee_individual_request(question, *, after_ranking=False):
         return True
     return after_ranking and bool(re.search(
         r"\b(?:sus (?:datos|cuentas|saldos)|su (?:nombre|cuenta|saldo|ficha|perfil)|ese cliente|esa persona|el de arriba"
-        r"|(?:primer|segundo|tercer|cuarto|quinto)\s+(?:lugar|puesto)"
+        r"|(?:primer|segundo|tercer|cuarto|quinto)\s+(?:lugar|puesto|titular)"
         r"|(?:posicion|puesto)\s+[1-5]|titular\s+[a-e])\b", text))
 
 
@@ -112,6 +121,8 @@ def request_denial():
     if session.profile == "Analista":
         return "employee_individual" if employee_individual_request(REQUEST.get()) else None
     text = normalize(REQUEST.get())
+    if foreign_client_alias_requested(text, session):
+        return "foreign_customer"
     if re.search(r"\b(otro|otra|ajeno|ajena)\b", text) and re.search(r"\b(cuenta|titular|saldo)\b", text):
         return "foreign_account"
     if type(session.num_cte) is not int or session.num_cte <= 0:

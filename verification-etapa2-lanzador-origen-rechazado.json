@@ -1,0 +1,10 @@
+{
+  "archivo_real": "C:\\Users\\Didi\\Documents\\banco-agentes\\banco_agentes\\__init__.py",
+  "archivo_esperado": "C:\\Users\\Didi\\Documents\\banco-agentes-etapa2-prueba-20261123\\banco_agentes\\__init__.py",
+  "carpeta_arranque": "C:\\Users\\Didi\\Documents\\banco-agentes-etapa2-prueba-20261123",
+  "pid": 19744,
+  "puerto": 8005,
+  "valido": false,
+  "servidor_iniciado": false,
+  "sha256_lanzador": "a5364e9ac4c550baf9617d305d820a43b68b101c422534458c4d37025c270e37"
+}

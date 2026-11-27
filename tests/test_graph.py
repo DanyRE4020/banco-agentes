@@ -17,8 +17,9 @@ from google.genai import types
 from banco_agentes.catalog import ROOT
 from banco_agentes.charts import chart_for_results
 from banco_agentes.general_agents import EVIDENCE, GRAPH_IDS, Turn, build_general_agents, compact_result
-from banco_agentes.governance import DemoSession, REQUEST, SESSION
+from banco_agentes.governance import AUDIT, DemoSession, REQUEST, SESSION
 from banco_agentes.plans import normalized_plan
+from banco_agentes.providers import ModelCallError
 from banco_agentes.runtime import Trace
 from web_fixtures import create_app
 from test_presentation import result
@@ -174,6 +175,100 @@ def simulated_query(plan, *, quality=False):
                   for month in plan["periodos"]] if plan["agrupar"] else [dict(valor=amounts[plan["producto"]], filas=2, observados=2)])
     a["columns"] = list(a["rows"][0])
     return a
+
+
+GROUPED_BALANCES_QUESTION = (
+    "Compara en una gráfica de barras agrupadas los saldos totales de CHEQUES, "
+    "TDC y AHORRO por mes, de enero a junio de 2026."
+)
+
+
+class GroupedBalanceFailureModel(WorkflowModel):
+    failing_agent: str
+    code: int = 503
+
+    async def generate_content_async(self, llm_request, stream=False):
+        response = next((part.function_response for part in llm_request.contents[-1].parts
+                         if part.function_response), None)
+        entry = {"event": "model_call", "agent": self.agent, "provider": "gemini",
+                 "model": self.model, "status": "completed"}
+        AUDIT.get().records.append(entry)
+        if self.agent == self.failing_agent and response and response.name in ("consultar_datos", "data_graph"):
+            entry.update(status="failed", error_code=self.code, error_type="ServerError")
+            error = ModelCallError("Gemini ServerError simulado")
+            error.code = self.code
+            raise error
+        async for result in super().generate_content_async(llm_request, stream):
+            yield result
+
+
+class GroupedBalanceRecoveryTests(unittest.TestCase):
+    def simulate(self, agent, *, missing=False, code=503):
+        def query(plan, *, quality=False):
+            data = simulated_query(plan, quality=quality)
+            data["sql_executed"] = True
+            if missing and plan["producto"] == "TDC":
+                data["rows"] = [row for row in data["rows"] if row["mes"] != 202603]
+                data.update(status="partial", notes=["Cortes sin filas: 202603."])
+            return data
+
+        def model(name, *args, **kwargs):
+            return GroupedBalanceFailureModel(model="gemini-simulado", agent=name, failing_agent=agent, code=code)
+
+        with tempfile.TemporaryDirectory(dir=ROOT) as folder:
+            audit = Path(folder) / "audit.jsonl"
+            with (patch("banco_agentes.general_agents.create_model", side_effect=model),
+                  patch("banco_agentes.general_agents.execute_plan", side_effect=query) as sql,
+                  TestClient(create_app(audit_path=audit), base_url="http://localhost") as client):
+                client.post("/api/login", json={"username": "analista",
+                                               "password": "AnalistaDemo!2026"}).raise_for_status()
+                response = client.post("/api/chat", json={"question": GROUPED_BALANCES_QUESTION})
+                self.assertEqual(sql.call_count, 3)
+            trace = json.loads(audit.read_text(encoding="utf-8"))["trace"]
+        last_call = [entry for entry in trace if entry["event"] == "model_call"][-1]
+        self.assertEqual((last_call["agent"], last_call["error_code"]), (agent, code))
+        return response, trace
+
+    def assert_grouped_chart(self, response, trace, strategy):
+        response.raise_for_status()
+        payload = response.json()
+        chart, = payload["charts"]
+        self.assertEqual(chart["type"], "barras")
+        self.assertEqual(len(chart["points"]), 18)
+        self.assertEqual([series["name"] for series in chart["series"]], ["CHEQUES", "TDC", "AHORRO"])
+        for series, base in zip(chart["series"], ("100.10", "200.30", "75.05"), strict=True):
+            self.assertEqual(series["x"], [f"2026-{month:02d}" for month in range(1, 7)])
+            self.assertEqual([Decimal(y) for y in series["y"]], [Decimal(base) + month for month in range(1, 7)])
+        self.assertIn(chart["source"], [source["location"] for source in payload["sources"]])
+        self.assertEqual(len(chart["citations"]), 1)
+        prepared, = (entry for entry in trace if entry["event"] == "chart_prepared")
+        self.assertEqual(prepared["chart"], chart)
+        recovery, = (entry for entry in trace if entry["event"] == "grouped_chart_recovery")
+        self.assertEqual(recovery["strategy"], strategy)
+        self.assertFalse(recovery["sql_executed"])
+
+    def test_final_503_preserves_graph_prepared_by_graph(self):
+        response, trace = self.simulate("orquestador")
+        self.assert_grouped_chart(response, trace, "grafica_guardada")
+
+    def test_analytics_503_uses_verified_rows_without_calling_graph_model(self):
+        response, trace = self.simulate("data_analytics")
+        self.assert_grouped_chart(response, trace, "grafica_desde_sql")
+        self.assertFalse(any(entry["event"] == "model_call" and entry["agent"] == "data_graph" for entry in trace))
+
+    def test_incomplete_evidence_names_the_missing_product_and_month(self):
+        response, trace = self.simulate("data_analytics", missing=True)
+        response.raise_for_status()
+        payload = response.json()
+        self.assertEqual(payload["charts"], [])
+        self.assertIn("TDC: marzo de 2026", payload["answer"])
+        recovery, = (entry for entry in trace if entry["event"] == "grouped_chart_recovery")
+        self.assertEqual(recovery["missing"], {"TDC": ["2026-03"]})
+
+    def test_rate_limit_does_not_use_the_503_recovery(self):
+        response, trace = self.simulate("data_analytics", code=429)
+        self.assertEqual(response.status_code, 503)
+        self.assertFalse(any(entry["event"] == "grouped_chart_recovery" for entry in trace))
 
 
 class GraphWebTests(unittest.TestCase):

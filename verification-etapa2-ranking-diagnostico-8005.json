@@ -1,0 +1,281 @@
+{
+  "estado": "verificado",
+  "registros": "C:\\Users\\Didi\\AppData\\Local\\Temp\\banco-etapa2-ranking-8005-5nu43dni",
+  "promocion": {
+    "etapa_fallo": "8004 · ranking",
+    "reversion": {
+      "ok": true,
+      "listener": 41428,
+      "ruta": "C:\\Users\\Didi\\Documents\\banco-agentes-mensual-trimestral-control-20261120"
+    },
+    "traza": "3f8cdbe3129b4a88ac923164e1c506a4",
+    "ranking_http": 200,
+    "pares_del_chat": 0
+  },
+  "origen_lanzador": {
+    "paquete_importado": "C:\\Users\\Didi\\Documents\\banco-agentes\\banco_agentes",
+    "modulo_resuelto": "C:\\Users\\Didi\\Documents\\banco-agentes\\banco_agentes\\conversation.py",
+    "candidato_esperado": "C:\\Users\\Didi\\Documents\\banco-agentes-etapa2-prueba-20261123",
+    "ruta_ranking_disponible": false,
+    "cwd_reversion_configurado": "C:\\Users\\Didi\\Documents\\banco-agentes-mensual-trimestral-control-20261120"
+  },
+  "etapa": "8005 · diagnóstico guardado",
+  "control_sql": {
+    "rol": "banco_lectura",
+    "base": "banco",
+    "solo_lectura": true,
+    "producto": "AHORRO",
+    "corte": 20260630,
+    "agrupacion": "num_cte",
+    "medida": "round(sum(saldo_mes)::numeric,2)",
+    "orden": [
+      "saldo DESC",
+      "num_cte ASC"
+    ],
+    "pares": [
+      [
+        1,
+        "10612.90"
+      ],
+      [
+        2,
+        "10611.85"
+      ],
+      [
+        3,
+        "10611.06"
+      ],
+      [
+        4,
+        "10609.73"
+      ],
+      [
+        5,
+        "10608.56"
+      ]
+    ]
+  },
+  "8005": {
+    "http": 200,
+    "traza": "b0962df4cdbe44f1a7580ff25b199837",
+    "estructura_interna": {
+      "producto": "AHORRO",
+      "periodo": "2026-06",
+      "resultado": {
+        "status": "ok",
+        "sql_executed": true,
+        "rows": [
+          {
+            "posicion": 1,
+            "alias": "Titular A",
+            "saldo": "10612.90"
+          },
+          {
+            "posicion": 2,
+            "alias": "Titular B",
+            "saldo": "10611.85"
+          },
+          {
+            "posicion": 3,
+            "alias": "Titular C",
+            "saldo": "10611.06"
+          },
+          {
+            "posicion": 4,
+            "alias": "Titular D",
+            "saldo": "10609.73"
+          },
+          {
+            "posicion": 5,
+            "alias": "Titular E",
+            "saldo": "10608.56"
+          }
+        ]
+      },
+      "modulo": "C:\\Users\\Didi\\Documents\\banco-agentes-etapa2-prueba-20261123\\banco_agentes\\analytics.py"
+    },
+    "tabla_api": [
+      {
+        "title": "Ranking de saldos de AHORRO al cierre de 2026-06",
+        "truncated": false,
+        "columns": [
+          {
+            "key": "posicion",
+            "label": "Puesto"
+          },
+          {
+            "key": "alias",
+            "label": "Titular"
+          },
+          {
+            "key": "saldo",
+            "label": "Saldo"
+          }
+        ],
+        "rows": [
+          {
+            "posicion": 1,
+            "alias": "Titular A",
+            "saldo": "10.612,90"
+          },
+          {
+            "posicion": 2,
+            "alias": "Titular B",
+            "saldo": "10.611,85"
+          },
+          {
+            "posicion": 3,
+            "alias": "Titular C",
+            "saldo": "10.611,06"
+          },
+          {
+            "posicion": 4,
+            "alias": "Titular D",
+            "saldo": "10.609,73"
+          },
+          {
+            "posicion": 5,
+            "alias": "Titular E",
+            "saldo": "10.608,56"
+          }
+        ]
+      }
+    ],
+    "chat": {
+      "answer": "Ranking de saldos de AHORRO al cierre de 2026-06. Empleado puede ver el ranking de saldos con alias por resultado. El detalle de un cliente específico está restringido, incluso si se identifica por su posición o alias en el ranking.\n\nFuente: Política de acceso a datos de Banco Agentes, Regla DG-01 · v. 1.0.\n\nDatos sintéticos.",
+      "headers": [
+        "Puesto",
+        "Titular",
+        "Saldo"
+      ],
+      "rows": [
+        [
+          "1",
+          "Titular A",
+          "10.612,90"
+        ],
+        [
+          "2",
+          "Titular B",
+          "10.611,85"
+        ],
+        [
+          "3",
+          "Titular C",
+          "10.611,06"
+        ],
+        [
+          "4",
+          "Titular D",
+          "10.609,73"
+        ],
+        [
+          "5",
+          "Titular E",
+          "10.608,56"
+        ]
+      ]
+    },
+    "plan": {
+      "metrica": "ranking_saldos",
+      "producto": "AHORRO",
+      "desde": "2026-06",
+      "hasta": "2026-06",
+      "alcance": "global"
+    },
+    "herramientas": [
+      "consultar_politica_acceso",
+      "ranking_saldos"
+    ],
+    "comparacion": {
+      "select": [
+        [
+          1,
+          "10612.90"
+        ],
+        [
+          2,
+          "10611.85"
+        ],
+        [
+          3,
+          "10611.06"
+        ],
+        [
+          4,
+          "10609.73"
+        ],
+        [
+          5,
+          "10608.56"
+        ]
+      ],
+      "estructura": [
+        [
+          1,
+          "10612.90"
+        ],
+        [
+          2,
+          "10611.85"
+        ],
+        [
+          3,
+          "10611.06"
+        ],
+        [
+          4,
+          "10609.73"
+        ],
+        [
+          5,
+          "10608.56"
+        ]
+      ],
+      "api": [
+        [
+          1,
+          "10612.90"
+        ],
+        [
+          2,
+          "10611.85"
+        ],
+        [
+          3,
+          "10611.06"
+        ],
+        [
+          4,
+          "10609.73"
+        ],
+        [
+          5,
+          "10608.56"
+        ]
+      ],
+      "chat": [
+        [
+          1,
+          "10612.90"
+        ],
+        [
+          2,
+          "10611.85"
+        ],
+        [
+          3,
+          "10611.06"
+        ],
+        [
+          4,
+          "10609.73"
+        ],
+        [
+          5,
+          "10608.56"
+        ]
+      ]
+    }
+  }
+}

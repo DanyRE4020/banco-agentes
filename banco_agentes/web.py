@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 from importlib.util import find_spec
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request
@@ -19,7 +20,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .auth import SessionTokens, authenticate, read_users, users_path
 from .governance import DemoSession
 from .telemetry import turn_metrics
-from .providers import MODEL_DEADLINE
+from .providers import MODEL_DEADLINE, TURN_PROVIDER, model_settings, provider_metadata
 from .documents import DocumentStore, DocumentError, MAX_BYTES, MAX_FILES, private_document_scope
 from .document_privacy import public_attachment_data
 from .document_credit import client_document_intent, preliminary_question, receipt_reference
@@ -29,6 +30,7 @@ from . import executive_reports
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = Path(__file__).with_name("web_assets")
 COOKIE = "banco_demo_session"
+Provider = Literal["gemini", "ollama"]
 
 
 class Login(BaseModel):
@@ -42,6 +44,12 @@ class Question(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     conversation_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     document_ids: list[str] | None = Field(default=None, max_length=MAX_FILES)
+    provider: Provider | None = None
+
+
+class ProviderChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    provider: Provider
 
 
 class DocumentCorrection(BaseModel):
@@ -60,6 +68,25 @@ class WebSession:
     owner_id: str = field(default_factory=lambda: uuid4().hex)
     document_private: set = field(default_factory=set)
     document_selection: dict = field(default_factory=dict)
+    conversation_models: dict = field(default_factory=dict)
+
+
+@dataclass
+class ConversationModel:
+    provider: Provider
+    locked: bool = False
+    explicit: bool = False
+
+    def choose(self, provider):
+        if provider is None:
+            return
+        if self.locked and provider != self.provider:
+            raise HTTPException(409, "El modelo ya está fijo en esta conversación. Abre una nueva para cambiarlo.")
+        self.explicit = True
+        self.provider = provider
+
+    def public(self):
+        return {**provider_metadata(self.provider), "locked": self.locked}
 
 
 async def run_agent(question, *, session, timeout, conversation=None):
@@ -98,6 +125,13 @@ def create_app(runner=run_agent, audit_path=ROOT / "verification-web.jsonl", *, 
         users = read_users(users_path())
     inference = asyncio.Semaphore(1)
     documents = document_store or DocumentStore()
+    configured_provider = (model_info or {}).get("provider")
+    default_provider = configured_provider or model_settings()[0]
+
+    def conversation_model(current, conversation_id):
+        if conversation_id not in current.conversations:
+            raise HTTPException(404, "Esta conversación no está disponible en tu sesión.")
+        return current.conversation_models.setdefault(conversation_id, ConversationModel(default_provider))
 
     @app.middleware("http")
     async def local_browser(request: Request, call_next):
@@ -125,6 +159,11 @@ def create_app(runner=run_agent, audit_path=ROOT / "verification-web.jsonl", *, 
     async def session_info(request: Request):
         _, current = authenticated(request)
         return {"profile": current.identity.profile}
+
+    @app.get("/api/providers")
+    async def providers(request: Request):
+        authenticated(request)
+        return {"default": default_provider, "providers": [provider_metadata(p) for p in ("gemini", "ollama")]}
 
     @app.post("/api/login")
     async def login(body: Login, request: Request):
@@ -159,9 +198,24 @@ def create_app(runner=run_agent, audit_path=ROOT / "verification-web.jsonl", *, 
         if len(current.conversations) >= 9:
             oldest = next(key for key in current.conversations if key != "default")
             current.conversations.pop(oldest)
+            current.conversation_models.pop(oldest, None)
         conversation_id = uuid4().hex
         current.conversations[conversation_id] = None
         return {"conversation_id": conversation_id}
+
+    @app.get("/api/conversations/{conversation_id}/provider")
+    async def get_conversation_provider(conversation_id: str, request: Request):
+        _, current = authenticated(request)
+        return conversation_model(current, conversation_id).public()
+
+    @app.post("/api/conversations/{conversation_id}/provider")
+    async def set_conversation_provider(conversation_id: str, body: ProviderChoice, request: Request):
+        _, current = authenticated(request)
+        if current.busy:
+            raise HTTPException(409, "Espera a que termine la consulta en esta sesión.")
+        selected = conversation_model(current, conversation_id)
+        selected.choose(body.provider)
+        return selected.public()
 
     @app.get("/api/conversations/{conversation_id}/reports/{report_id}")
     async def download_report(conversation_id: str, report_id: str, request: Request):
@@ -208,6 +262,10 @@ def create_app(runner=run_agent, audit_path=ROOT / "verification-web.jsonl", *, 
         private_telemetry = private or current.identity.profile == "Cliente"
         if current.busy:
             raise HTTPException(409, "Ya hay una consulta en curso en esta sesión.")
+        selected = conversation_model(current, conversation_id)
+        selected.choose(body.provider)
+        selected.locked = True
+        model_for_turn = selected.public()
         current.busy = True
         started = time.perf_counter()
         status = "ok"
@@ -217,6 +275,7 @@ def create_app(runner=run_agent, audit_path=ROOT / "verification-web.jsonl", *, 
         with scope as observation:
             trace_id = observation.trace_id if observation is not None else uuid4().hex
             deadline_token = None
+            provider_token = TURN_PROVIDER.set(selected.provider if selected.explicit or configured_provider else None)
             try:
                 async with inference:
                     if sessions.get(token) is not current or current.expires <= time.monotonic():
@@ -245,12 +304,14 @@ def create_app(runner=run_agent, audit_path=ROOT / "verification-web.jsonl", *, 
                         logging.getLogger(__name__).error("Falló la consulta web (%s), trace_id=%s", status, trace_id)
                         result["metrics"] = turn_metrics(result.get("trace", []),
                             elapsed_seconds=time.perf_counter()-started, execution_seconds=result.get("total_seconds"),
-                            status=status, fallback=model_info)
+                            status=status, fallback=model_for_turn)
                         return JSONResponse(status_code=504 if isinstance(error, TimeoutError) else 503,
                             content={
-                                "detail": "No se pudo completar la consulta. Inténtalo de nuevo; no hay un resultado verificado.",
+                                "detail": (f"{model_for_turn['label']} no pudo completar la consulta y no hay un resultado verificado. "
+                                           "Puedes reintentar con el mismo modelo."),
                                 "trace_id": trace_id,
                                 "metrics": result["metrics"],
+                                **({"conversation_model": model_for_turn} if selected.explicit else {}),
                             })
                 if sessions.get(token) is not current or current.expires <= time.monotonic():
                     raise HTTPException(401, "La sesión terminó.")
@@ -258,8 +319,9 @@ def create_app(runner=run_agent, audit_path=ROOT / "verification-web.jsonl", *, 
                     current.document_selection[conversation_id] = tuple(file_ids)
                 result["metrics"] = turn_metrics(result.get("trace", []),
                     elapsed_seconds=time.perf_counter()-started, execution_seconds=result.get("total_seconds"),
-                    status=status, fallback=model_info)
+                    status=status, fallback=model_for_turn)
                 return {**public_result(result), "trace_id": trace_id, "charts": result.get("charts", []),
+                        "conversation_model": model_for_turn,
                         **(public_attachment_data(result, question) if document_turn and not report_turn else {}),
                         **({"report_id": result["report_id"]} if "report_id" in result else {}),
                         **({"diagnostics": {"trace_id": observation.trace_id}} if observation is not None else {}),
@@ -274,10 +336,11 @@ def create_app(runner=run_agent, audit_path=ROOT / "verification-web.jsonl", *, 
             finally:
                 if deadline_token is not None:
                     MODEL_DEADLINE.reset(deadline_token)
+                TURN_PROVIDER.reset(provider_token)
                 current.busy = False
                 result.setdefault("metrics", turn_metrics(result.get("trace", []),
                     elapsed_seconds=time.perf_counter()-started, execution_seconds=result.get("total_seconds"),
-                    status=status, fallback=model_info))
+                    status=status, fallback=model_for_turn))
                 if observation is not None:
                     try:
                         observation.finish({"metrics": result["metrics"]} if private_telemetry else result, status)

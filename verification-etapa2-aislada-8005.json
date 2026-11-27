@@ -1,0 +1,368 @@
+{
+  "estado": "observado",
+  "registros": "C:\\Users\\Didi\\AppData\\Local\\Temp\\banco-etapa2-fixture-8005-sti81pw_",
+  "calidad": {
+    "control_sql": {
+      "clientes": 4,
+      "incompletos": 1,
+      "por_campo": {
+        "num_cte": 0,
+        "fec_alta": 0,
+        "fec_nac": 1,
+        "tipo_persona": 0,
+        "genero_cte": 0,
+        "segmento_cte": 1
+      }
+    },
+    "pregunta_solicitada": {
+      "peticion": "¿Cuántos clientes tienen información incompleta y cuáles son los campos con más datos faltantes?",
+      "http": 200,
+      "traza": "a3126a50285c4031885534649ed0cd3e",
+      "respuesta": "Se obtuvieron 2 comprobaciones de calidad; el detalle por control y período se muestra a continuación.\n\nDatos sintéticos.",
+      "fuentes": [
+        {
+          "label": "Catálogo de clientes",
+          "location": "dim.dim_cliente",
+          "kind": "table"
+        },
+        {
+          "label": "Dimensiones de clientes, productos y movimientos",
+          "location": "líneas 12-55",
+          "kind": "script",
+          "details": {
+            "Archivo": "referencias/001_dimensiones_cliente_producto_txn (1).sql",
+            "Tipo de documento": "Script de referencia"
+          }
+        },
+        {
+          "label": "Dimensiones de clientes, productos y movimientos",
+          "location": "líneas 72-79",
+          "kind": "script",
+          "details": {
+            "Archivo": "referencias/001_dimensiones_cliente_producto_txn (1).sql",
+            "Tipo de documento": "Script de referencia"
+          }
+        }
+      ],
+      "tablas": [
+        {
+          "title": "Resultados verificados",
+          "columns": [
+            {
+              "key": "control",
+              "label": "Control"
+            },
+            {
+              "key": "producto",
+              "label": "Producto"
+            },
+            {
+              "key": "periodo",
+              "label": "Período"
+            },
+            {
+              "key": "campo",
+              "label": "Campo"
+            },
+            {
+              "key": "filas",
+              "label": "Registros revisados"
+            },
+            {
+              "key": "nulos",
+              "label": "Nulos"
+            }
+          ],
+          "rows": [
+            {
+              "control": "Completitud (NULL)",
+              "producto": "Todos",
+              "periodo": "en el catálogo disponible",
+              "campo": "num_cte",
+              "filas": "4",
+              "nulos": "0"
+            },
+            {
+              "control": "Completitud (NULL)",
+              "producto": "Todos",
+              "periodo": "en el catálogo disponible",
+              "campo": "tipo_persona",
+              "filas": "4",
+              "nulos": "0"
+            }
+          ],
+          "truncated": false
+        }
+      ],
+      "bloqueado": false,
+      "agentes": [
+        "orquestador",
+        "data_quality"
+      ],
+      "herramientas": [
+        "revisar_calidad",
+        "data_quality"
+      ],
+      "eventos": [
+        {
+          "event": "model_call",
+          "agent": "orquestador",
+          "status": "completed"
+        },
+        {
+          "event": "model_call",
+          "agent": "data_quality",
+          "status": "completed"
+        },
+        {
+          "event": "validated_plan",
+          "agent": "data_quality",
+          "rule": "Regla propuesta: num_cte debe estar presente. Solo NULL; no mide cadenas vacías.",
+          "status": "ok",
+          "sql_executed": true
+        },
+        {
+          "event": "tool_completed",
+          "agent": "data_quality",
+          "tool": "revisar_calidad"
+        },
+        {
+          "event": "model_call",
+          "agent": "data_quality",
+          "status": "completed"
+        },
+        {
+          "event": "validated_plan",
+          "agent": "data_quality",
+          "status": "invalid_plan",
+          "sql_executed": false
+        },
+        {
+          "event": "tool_completed",
+          "agent": "data_quality",
+          "tool": "revisar_calidad"
+        },
+        {
+          "event": "validated_plan",
+          "agent": "data_quality",
+          "rule": "Regla propuesta: tipo_persona debe estar presente. Solo NULL; no mide cadenas vacías.",
+          "status": "ok",
+          "sql_executed": true
+        },
+        {
+          "event": "tool_completed",
+          "agent": "data_quality",
+          "tool": "revisar_calidad"
+        },
+        {
+          "event": "validated_plan",
+          "agent": "data_quality",
+          "status": "invalid_plan",
+          "sql_executed": false
+        },
+        {
+          "event": "tool_completed",
+          "agent": "data_quality",
+          "tool": "revisar_calidad"
+        },
+        {
+          "event": "model_call",
+          "agent": "data_quality",
+          "status": "completed"
+        },
+        {
+          "event": "validated_plan",
+          "agent": "data_quality",
+          "status": "invalid_plan",
+          "sql_executed": false
+        },
+        {
+          "event": "tool_completed",
+          "agent": "data_quality",
+          "tool": "revisar_calidad"
+        },
+        {
+          "event": "model_call",
+          "agent": "data_quality",
+          "status": "completed"
+        },
+        {
+          "event": "validated_plan",
+          "agent": "data_quality",
+          "status": "invalid_plan",
+          "sql_executed": false
+        },
+        {
+          "event": "tool_completed",
+          "agent": "data_quality",
+          "tool": "revisar_calidad"
+        },
+        {
+          "event": "model_call",
+          "agent": "data_quality",
+          "status": "completed"
+        },
+        {
+          "event": "validated_plan",
+          "agent": "data_quality",
+          "status": "invalid_plan",
+          "sql_executed": false
+        },
+        {
+          "event": "tool_completed",
+          "agent": "data_quality",
+          "tool": "revisar_calidad"
+        },
+        {
+          "event": "model_call",
+          "agent": "data_quality",
+          "status": "completed"
+        },
+        {
+          "event": "tool_completed",
+          "agent": "orquestador",
+          "tool": "data_quality"
+        },
+        {
+          "event": "model_call",
+          "agent": "orquestador",
+          "status": "completed"
+        }
+      ],
+      "sql_agregado": [
+        {
+          "plan": {
+            "metrica": "completitud",
+            "conjunto": "clientes",
+            "desde": "",
+            "hasta": "",
+            "producto": "",
+            "alcance": "global",
+            "persona": "",
+            "segmento": "",
+            "agrupar": [],
+            "campo": "num_cte",
+            "codigo": 0,
+            "base": "total",
+            "minimo": null,
+            "maximo": null,
+            "regla": ""
+          },
+          "rows": [
+            {
+              "filas": 4,
+              "nulos": 0
+            }
+          ],
+          "sql_executed": true
+        },
+        {
+          "plan": {
+            "metrica": "completitud",
+            "conjunto": "clientes",
+            "desde": "",
+            "hasta": "",
+            "producto": "",
+            "alcance": "global",
+            "persona": "",
+            "segmento": "",
+            "agrupar": [],
+            "campo": "tipo_persona",
+            "codigo": 0,
+            "base": "total",
+            "minimo": null,
+            "maximo": null,
+            "regla": ""
+          },
+          "rows": [
+            {
+              "filas": 4,
+              "nulos": 0
+            }
+          ],
+          "sql_executed": true
+        }
+      ]
+    },
+    "total_control_compatible": {
+      "peticion": "¿Cuántos clientes tienen información incompleta en sus registros?",
+      "http": 200,
+      "traza": "908ae003bc1346f991d53107e9a074cb",
+      "respuesta": "1 de 4 clientes tienen campos básicos incompletos. La revisión contó una vez cada registro con al menos un campo básico sin valor.\n\nDatos sintéticos.",
+      "fuentes": [
+        {
+          "label": "Catálogo de clientes",
+          "location": "dim.dim_cliente",
+          "kind": "table"
+        },
+        {
+          "label": "Dimensiones de clientes, productos y movimientos",
+          "location": "líneas 12-55",
+          "kind": "script",
+          "details": {
+            "Archivo": "referencias/001_dimensiones_cliente_producto_txn (1).sql",
+            "Tipo de documento": "Script de referencia"
+          }
+        },
+        {
+          "label": "Dimensiones de clientes, productos y movimientos",
+          "location": "líneas 72-79",
+          "kind": "script",
+          "details": {
+            "Archivo": "referencias/001_dimensiones_cliente_producto_txn (1).sql",
+            "Tipo de documento": "Script de referencia"
+          }
+        }
+      ],
+      "tablas": [],
+      "bloqueado": false,
+      "agentes": [
+        "data_quality"
+      ],
+      "herramientas": [
+        "revisar_calidad"
+      ],
+      "eventos": [
+        {
+          "event": "validated_plan",
+          "agent": "data_quality",
+          "rule": "Criterio de esta revisión: un registro es incompleto si falta algún campo que el generador puebla para cada cliente. Campos revisados: num_cte, fec_alta, fec_nac, tipo_persona, genero_cte, segmento_cte.",
+          "status": "ok",
+          "sql_executed": true
+        },
+        {
+          "event": "tool_completed",
+          "agent": "data_quality",
+          "tool": "revisar_calidad"
+        }
+      ],
+      "sql_agregado": [
+        {
+          "plan": {
+            "metrica": "completitud",
+            "regla": "campos_basicos",
+            "conjunto": "clientes",
+            "alcance": "global",
+            "desde": "",
+            "hasta": "",
+            "producto": "",
+            "persona": "",
+            "segmento": "",
+            "agrupar": [],
+            "campo": "",
+            "codigo": 0,
+            "base": "total"
+          },
+          "rows": [
+            {
+              "filas": 4,
+              "incompletos": 1
+            }
+          ],
+          "sql_executed": true
+        }
+      ]
+    }
+  },
+  "etapa": "8005 · reporte aislado guardado"
+}

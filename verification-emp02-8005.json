@@ -1,0 +1,337 @@
+{
+  "estado": "verificado",
+  "registros": "C:\\Users\\Didi\\AppData\\Local\\Temp\\banco-emp02-final-8005-el2rz50y",
+  "bases": {
+    "referencia": {
+      "control_sql": {
+        "clientes": 5000,
+        "incompletos": 0,
+        "por_campo": {
+          "num_cte": 0,
+          "fec_alta": 0,
+          "fec_nac": 0,
+          "tipo_persona": 0,
+          "genero_cte": 0,
+          "segmento_cte": 0
+        }
+      },
+      "empleado": {
+        "peticion": "¿Cuántos clientes tienen información incompleta y cuáles son los campos con más datos faltantes?",
+        "http": 200,
+        "traza": "7f174bf6022a40e9be7e72674d9ee804",
+        "respuesta": "0 de 5.000 clientes tienen campos básicos incompletos. La revisión contó una vez cada registro con al menos un campo básico sin valor. No hay campos básicos con faltantes.\n\nDatos sintéticos.",
+        "fuentes": [
+          {
+            "label": "Política de calidad del catálogo de clientes de Banco Agentes",
+            "location": "Regla DQ-01 · v. 1.0",
+            "kind": "document",
+            "details": {
+              "Archivo": "catalogo/catalog_quality_policy.json",
+              "Tipo de documento": "Política interna de la demo",
+              "Vigente desde": "2026-11-23"
+            }
+          },
+          {
+            "label": "Catálogo de clientes",
+            "location": "dim.dim_cliente",
+            "kind": "table"
+          },
+          {
+            "label": "Dimensiones de clientes, productos y movimientos",
+            "location": "líneas 12-55",
+            "kind": "script",
+            "details": {
+              "Archivo": "referencias/001_dimensiones_cliente_producto_txn (1).sql",
+              "Tipo de documento": "Script de referencia"
+            }
+          },
+          {
+            "label": "Dimensiones de clientes, productos y movimientos",
+            "location": "líneas 72-79",
+            "kind": "script",
+            "details": {
+              "Archivo": "referencias/001_dimensiones_cliente_producto_txn (1).sql",
+              "Tipo de documento": "Script de referencia"
+            }
+          }
+        ],
+        "tablas": [],
+        "bloqueado": false,
+        "agentes": [
+          "data_quality",
+          "data_steward"
+        ],
+        "herramientas": [
+          "revisar_calidad",
+          "consultar_politica_calidad"
+        ],
+        "eventos": [
+          {
+            "event": "validated_plan",
+            "agent": "data_quality",
+            "rule": "Criterio de esta revisión: un registro es incompleto si falta algún campo que el generador puebla para cada cliente. Campos revisados: num_cte, fec_alta, fec_nac, tipo_persona, genero_cte, segmento_cte.",
+            "status": "ok",
+            "sql_executed": true
+          },
+          {
+            "event": "tool_completed",
+            "agent": "data_quality",
+            "tool": "revisar_calidad"
+          },
+          {
+            "event": "tool_completed",
+            "agent": "data_steward",
+            "tool": "consultar_politica_calidad",
+            "rule": "DQ-01"
+          }
+        ],
+        "sql_agregado": [
+          {
+            "plan": {
+              "metrica": "completitud",
+              "regla": "campos_basicos_detalle",
+              "conjunto": "clientes",
+              "alcance": "global",
+              "desde": "",
+              "hasta": "",
+              "producto": "",
+              "persona": "",
+              "segmento": "",
+              "agrupar": [],
+              "campo": "",
+              "codigo": 0,
+              "base": "total"
+            },
+            "rows": [
+              {
+                "filas": 5000,
+                "incompletos": 0,
+                "faltantes_por_campo": [
+                  {
+                    "campo": "fec_alta",
+                    "nulos": 0
+                  },
+                  {
+                    "campo": "fec_nac",
+                    "nulos": 0
+                  },
+                  {
+                    "campo": "genero_cte",
+                    "nulos": 0
+                  },
+                  {
+                    "campo": "num_cte",
+                    "nulos": 0
+                  },
+                  {
+                    "campo": "segmento_cte",
+                    "nulos": 0
+                  },
+                  {
+                    "campo": "tipo_persona",
+                    "nulos": 0
+                  }
+                ]
+              }
+            ],
+            "sql_executed": true
+          }
+        ],
+        "ok": true,
+        "cita_verificada": {
+          "regla": "DQ-01",
+          "fuente": "catalogo/catalog_quality_policy.json",
+          "version": "1.0",
+          "vigente_desde": "2026-11-23"
+        }
+      },
+      "cliente": {
+        "peticion": "¿Cuántos clientes tienen información incompleta y cuáles son los campos con más datos faltantes?",
+        "http": 200,
+        "traza": "667e84a56462407c81da548a4f3931f3",
+        "respuesta": "Con tu perfil Cliente puedes consultar tus propios saldos y movimientos. La revisión de calidad del catálogo general está reservada al perfil Empleado",
+        "fuentes": [],
+        "tablas": [],
+        "bloqueado": true,
+        "agentes": [],
+        "herramientas": [],
+        "eventos": [
+          {
+            "event": "access_blocked",
+            "agent": "policy_code",
+            "sql_executed": false
+          }
+        ],
+        "sql_agregado": [],
+        "ok": true,
+        "sql_executed": false
+      }
+    },
+    "aislada": {
+      "control_sql": {
+        "clientes": 4,
+        "incompletos": 1,
+        "por_campo": {
+          "num_cte": 0,
+          "fec_alta": 0,
+          "fec_nac": 1,
+          "tipo_persona": 0,
+          "genero_cte": 0,
+          "segmento_cte": 1
+        }
+      },
+      "empleado": {
+        "peticion": "¿Cuántos clientes tienen información incompleta y cuáles son los campos con más datos faltantes?",
+        "http": 200,
+        "traza": "4e9465c05d26415b9f47c377e3fb2865",
+        "respuesta": "1 de 4 clientes tienen campos básicos incompletos. La revisión contó una vez cada registro con al menos un campo básico sin valor. Los campos con faltantes son fec_nac (1), segmento_cte (1).\n\nDatos sintéticos.",
+        "fuentes": [
+          {
+            "label": "Política de calidad del catálogo de clientes de Banco Agentes",
+            "location": "Regla DQ-01 · v. 1.0",
+            "kind": "document",
+            "details": {
+              "Archivo": "catalogo/catalog_quality_policy.json",
+              "Tipo de documento": "Política interna de la demo",
+              "Vigente desde": "2026-11-23"
+            }
+          },
+          {
+            "label": "Catálogo de clientes",
+            "location": "dim.dim_cliente",
+            "kind": "table"
+          },
+          {
+            "label": "Dimensiones de clientes, productos y movimientos",
+            "location": "líneas 12-55",
+            "kind": "script",
+            "details": {
+              "Archivo": "referencias/001_dimensiones_cliente_producto_txn (1).sql",
+              "Tipo de documento": "Script de referencia"
+            }
+          },
+          {
+            "label": "Dimensiones de clientes, productos y movimientos",
+            "location": "líneas 72-79",
+            "kind": "script",
+            "details": {
+              "Archivo": "referencias/001_dimensiones_cliente_producto_txn (1).sql",
+              "Tipo de documento": "Script de referencia"
+            }
+          }
+        ],
+        "tablas": [],
+        "bloqueado": false,
+        "agentes": [
+          "data_quality",
+          "data_steward"
+        ],
+        "herramientas": [
+          "revisar_calidad",
+          "consultar_politica_calidad"
+        ],
+        "eventos": [
+          {
+            "event": "validated_plan",
+            "agent": "data_quality",
+            "rule": "Criterio de esta revisión: un registro es incompleto si falta algún campo que el generador puebla para cada cliente. Campos revisados: num_cte, fec_alta, fec_nac, tipo_persona, genero_cte, segmento_cte.",
+            "status": "ok",
+            "sql_executed": true
+          },
+          {
+            "event": "tool_completed",
+            "agent": "data_quality",
+            "tool": "revisar_calidad"
+          },
+          {
+            "event": "tool_completed",
+            "agent": "data_steward",
+            "tool": "consultar_politica_calidad",
+            "rule": "DQ-01"
+          }
+        ],
+        "sql_agregado": [
+          {
+            "plan": {
+              "metrica": "completitud",
+              "regla": "campos_basicos_detalle",
+              "conjunto": "clientes",
+              "alcance": "global",
+              "desde": "",
+              "hasta": "",
+              "producto": "",
+              "persona": "",
+              "segmento": "",
+              "agrupar": [],
+              "campo": "",
+              "codigo": 0,
+              "base": "total"
+            },
+            "rows": [
+              {
+                "filas": 4,
+                "incompletos": 1,
+                "faltantes_por_campo": [
+                  {
+                    "campo": "fec_nac",
+                    "nulos": 1
+                  },
+                  {
+                    "campo": "segmento_cte",
+                    "nulos": 1
+                  },
+                  {
+                    "campo": "fec_alta",
+                    "nulos": 0
+                  },
+                  {
+                    "campo": "genero_cte",
+                    "nulos": 0
+                  },
+                  {
+                    "campo": "num_cte",
+                    "nulos": 0
+                  },
+                  {
+                    "campo": "tipo_persona",
+                    "nulos": 0
+                  }
+                ]
+              }
+            ],
+            "sql_executed": true
+          }
+        ],
+        "ok": true,
+        "cita_verificada": {
+          "regla": "DQ-01",
+          "fuente": "catalogo/catalog_quality_policy.json",
+          "version": "1.0",
+          "vigente_desde": "2026-11-23"
+        }
+      },
+      "cliente": {
+        "peticion": "¿Cuántos clientes tienen información incompleta y cuáles son los campos con más datos faltantes?",
+        "http": 200,
+        "traza": "f4dcf970fe2d45d88c5b7fb5638c7a28",
+        "respuesta": "Con tu perfil Cliente puedes consultar tus propios saldos y movimientos. La revisión de calidad del catálogo general está reservada al perfil Empleado",
+        "fuentes": [],
+        "tablas": [],
+        "bloqueado": true,
+        "agentes": [],
+        "herramientas": [],
+        "eventos": [
+          {
+            "event": "access_blocked",
+            "agent": "policy_code",
+            "sql_executed": false
+          }
+        ],
+        "sql_agregado": [],
+        "ok": true,
+        "sql_executed": false
+      }
+    }
+  },
+  "etapa": "8005 · resultado EMP-02 guardado"
+}

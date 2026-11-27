@@ -12,6 +12,13 @@ from google.adk.models.lite_llm import LiteLLMClient
 from litellm import ModelResponse
 
 
+async def ollama_chat(base, payload, *, timeout, transport=None):
+    async with httpx.AsyncClient(transport=transport, timeout=timeout, trust_env=False) as client:
+        response = await client.post(base + "/api/chat", json=payload)
+        response.raise_for_status()
+        return response.json()
+
+
 def native_messages(messages):
     result = []
     calls = {}
@@ -65,10 +72,7 @@ class LocalOllamaClient(LiteLLMClient):
         self.trace.records.append(entry)
         started = time.perf_counter()
         try:
-            async with httpx.AsyncClient(transport=self.transport, timeout=kwargs.get("timeout", 180)) as client:
-                response = await client.post(self.base + "/api/chat", json=payload)
-                response.raise_for_status()
-                data = response.json()
+            data = await ollama_chat(self.base, payload, transport=self.transport, timeout=kwargs.get("timeout", 180))
             message = data["message"]
             entry["response_message"] = copy.deepcopy(message)
             tool_calls = [{"id": call.get("id") or f"call_{uuid.uuid4().hex}", "type": "function",
@@ -80,6 +84,12 @@ class LocalOllamaClient(LiteLLMClient):
             return ModelResponse(model=payload["model"], choices=[{"index": 0,
                 "finish_reason": "tool_calls" if tool_calls else "stop",
                 "message": {"role": "assistant", "content": message.get("content", ""), "tool_calls": tool_calls or None}}])
+        except httpx.HTTPError as error:
+            from .providers import ModelCallError
+            entry.update(status="failed", error_type=type(error).__name__)
+            if isinstance(error, httpx.HTTPStatusError):
+                entry["error_code"] = error.response.status_code
+            raise ModelCallError("Ollama no completó la llamada local.") from None
         finally:
             entry["seconds"] = time.perf_counter() - started
             if entry["status"] == "started":

@@ -34,7 +34,7 @@ def evidence_items(documents):
 
 
 async def decide_attachment(question, documents, *, previous_product=None, model_factory=None, trace):
-    from .providers import create_model
+    from .providers import TURN_PROVIDER, create_model, local_structured
     items = evidence_items(documents)
     instruction = Path(__file__).with_name("prompts").joinpath("web_attachment_hub.txt").read_text(encoding="utf-8")
     # Solo el resultado estructurado, nunca bytes, PDF completo ni instrucciones de ese contenido.
@@ -44,27 +44,32 @@ async def decide_attachment(question, documents, *, previous_product=None, model
                    "campos_estado": {name: field["estado"] for name, field in d["campos"].items()}}
                    for d in documents],
                "evidencia_datos_no_confiables": items}
-    request = LlmRequest(contents=[types.Content(role="user", parts=[types.Part(text=json.dumps(context, ensure_ascii=False))])],
-        config=types.GenerateContentConfig(system_instruction=instruction, tools=[],
-            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
-            response_mime_type="application/json", response_json_schema=gemini_document_schema(AttachmentDecision)))
+    content = json.dumps(context, ensure_ascii=False)
+    schema = gemini_document_schema(AttachmentDecision)
     model = None
+    local = TURN_PROVIDER.get() == "ollama" and model_factory is None
     try:
-        model = model_factory("orquestador") if model_factory else create_model("orquestador", trace, num_predict=700)
-        # Runner suele asignarlo; esta llamada aislada usa directamente el adaptador ADK.
-        request.model = model.model
-        text = ""
-        async for response in model.generate_content_async(request, stream=False):
-            if response.error_code:
-                raise ValueError()
-            if response.content:
-                text += "".join(p.text for p in response.content.parts or [] if p.text and not p.thought)
+        if local:
+            text, _ = await local_structured("orquestador", instruction, content, schema, trace=trace, num_predict=320)
+        else:
+            model = model_factory("orquestador") if model_factory else create_model("orquestador", trace, num_predict=700)
+            request = LlmRequest(model=model.model, contents=[types.Content(role="user", parts=[types.Part(text=content)])],
+                config=types.GenerateContentConfig(system_instruction=instruction, tools=[],
+                    automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+                    response_mime_type="application/json", response_json_schema=schema))
+            text = ""
+            async for response in model.generate_content_async(request, stream=False):
+                if response.error_code:
+                    raise ValueError()
+                if response.content:
+                    text += "".join(p.text for p in response.content.parts or [] if p.text and not p.thought)
         decision = AttachmentDecision.model_validate_json(text)
         if any(key not in items for key in decision.evidencia_ids):
             raise ValueError()
         return decision
     except Exception:
-        raise DocumentError("Error del orquestador al decidir sobre el adjunto; no es un rechazo por alcance ni un archivo ilegible.") from None
+        provider = "Ollama" if local else "Gemini"
+        raise DocumentError(f"Error del orquestador al decidir sobre el adjunto con {provider}. Puedes reintentar con el mismo modelo.") from None
     finally:
         # El hub directo no tiene Runner que cierre el cliente creado para este turno.
         client = getattr(model, "__dict__", {}).get("api_client") if not model_factory else None
@@ -76,7 +81,8 @@ async def decide_attachment(question, documents, *, previous_product=None, model
 def safe_trace(records):
     """También descarta respuestas/historial que incluya el proveedor local de desarrollo."""
     allowed = {"event", "agent", "tool", "file_id", "cached", "result_id", "fragment_ids",
-               "provider", "model", "status", "seconds", "usage", "attempt", "error_type", "error_code", "reader_diagnostics"}
+               "provider", "model", "status", "seconds", "usage", "attempt", "error_type", "error_code", "reader_diagnostics",
+               "ollama_metrics"}
     return [{key: value for key, value in record.items() if key in allowed} for record in records]
 
 
