@@ -7,6 +7,7 @@ from contextvars import ContextVar
 from email.utils import parsedate_to_datetime
 import os
 import time
+import httpx
 from functools import cached_property
 from urllib.parse import urlparse
 
@@ -19,10 +20,11 @@ from google.genai import Client, types
 from pydantic import PrivateAttr
 
 from .catalog import ROOT
-from .ollama_client import LocalOllamaClient
+from .ollama_client import LocalOllamaClient, ollama_chat
 
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 MODEL_DEADLINE = ContextVar("banco_model_deadline", default=None)
+TURN_PROVIDER = ContextVar("banco_turn_provider", default=None)
 MAX_MODEL_ATTEMPTS = 3
 
 
@@ -97,9 +99,9 @@ def load_environment():
     load_dotenv(path, override=False, encoding=encoding)
 
 
-def model_settings(agent_name="orquestador"):
+def model_settings(agent_name="orquestador", *, provider=None):
     load_environment()
-    provider = os.getenv("BANCO_MODEL_PROVIDER", "ollama").strip().lower()
+    provider = provider or TURN_PROVIDER.get() or os.getenv("BANCO_MODEL_PROVIDER", "ollama").strip().lower()
     if provider not in {"ollama", "gemini"}:
         raise ValueError("BANCO_MODEL_PROVIDER debe ser ollama o gemini.")
     timeout = float(os.getenv("REQUEST_TIMEOUT_SECONDS", "180"))
@@ -125,12 +127,48 @@ def local_settings():
         raise ValueError("El proveedor Ollama utiliza llama3.1:8b local.")
     os.environ["OLLAMA_API_BASE"] = base
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
-    _, _, timeout = model_settings()
+    _, _, timeout = model_settings(provider="ollama")
     return base, model, timeout
 
 
 class ModelCallError(RuntimeError):
     """Error público de proveedor con información de diagnóstico sin credenciales."""
+
+
+def provider_metadata(provider):
+    _, model, _ = model_settings(provider=provider)
+    label = "Gemini" if provider == "gemini" else f"Ollama · {model}"
+    return {"provider": provider, "model": model, "label": label}
+
+
+async def local_structured(name, prompt, content, schema, *, trace=None, images=(), model=None, num_predict=1024):
+    base, chat_model, timeout = local_settings()
+    model = model or chat_model
+    message = {"role": "user", "content": content}
+    if images:
+        message["images"] = list(images)
+    payload = {"model": model, "messages": [{"role": "system", "content": prompt}, message],
+               "format": schema, "stream": False, "options": {"temperature": 0, "num_ctx": 8192, "num_predict": num_predict}}
+    if images:
+        payload["keep_alive"] = 0
+    event = {"event": "model_call", "agent": name, "provider": "ollama", "model": model, "status": "started"}
+    if trace is not None:
+        trace.records.append(event)
+    start = time.perf_counter()
+    try:
+        response = await ollama_chat(base, payload, timeout=timeout)
+        metrics = {key: response.get(key) for key in ("prompt_eval_count", "eval_count")}
+        event.update(status="completed", ollama_metrics=metrics)
+        return response["message"]["content"], metrics
+    except (httpx.HTTPError, KeyError, ValueError) as error:
+        event.update(status="failed", error_type=type(error).__name__)
+        if isinstance(error, httpx.HTTPStatusError):
+            event["error_code"] = error.response.status_code
+        raise ModelCallError(f"Ollama no completó la llamada local a {model}.") from None
+    finally:
+        event["seconds"] = time.perf_counter() - start
+        if event["status"] == "started":
+            event["status"] = "cancelled"
 
 
 class MeteredGemini(Gemini):

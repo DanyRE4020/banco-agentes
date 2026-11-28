@@ -1,0 +1,236 @@
+{
+  "documents": [
+    {
+      "file": "referencias/bank_documents/DOC-01_Apertura_de_cuenta.pdf",
+      "sha256": "9a1a1b79406b14c44c825a16dd5cacd55dbb2f6bf92c6994b9593d4fe3c03230",
+      "title": "Apertura de cuenta de débito en sucursal",
+      "source_kind": "resumen_academico",
+      "origen": "sintetico",
+      "pilot_allowed": true,
+      "version": "1.0",
+      "consulted_at": "2026-11-14",
+      "vigencia": "No verificada fuera de la fecha de consulta del resumen",
+      "original_source": "banamex.com, Centro de ayuda, «Requisitos para la apertura de productos en sucursal», consultada el 14 de noviembre de 2026.",
+      "content_note": "Los documentos requeridos provienen de la fuente pública. Los pasos de la sección 5 son una redacción general del equipo.",
+      "requirements_by_section": {}
+    },
+    {
+      "file": "referencias/bank_documents/DOC-02_Credito_de_nomina.pdf",
+      "sha256": "2fb5fb9f22775e66f33ad9e865d988f6db95875f864ec4d1d991ceb74eb03624",
+      "title": "Crédito de Nómina Banamex: requisitos, costos y pasos",
+      "source_kind": "resumen_academico",
+      "origen": "sintetico",
+      "pilot_allowed": true,
+      "version": "1.0",
+      "consulted_at": "2026-11-14",
+      "vigencia": "No verificada fuera de la fecha de consulta del resumen",
+      "original_source": "banamex.com, Personas, Créditos, «Crédito de Nómina», consultada el 14 de noviembre de 2026.",
+      "content_note": "Todo el contenido proviene de la fuente pública. Las tasas y montos pueden cambiar; son los vigentes en la fecha de consulta.",
+      "requirements_by_section": {
+        "4. Requisitos": [
+          {
+            "campo": "ingreso_mensual",
+            "operador": ">=",
+            "valor": 1800,
+            "moneda": "MXN",
+            "condicion": "empleados"
+          },
+          {
+            "campo": "ingreso_mensual",
+            "operador": ">=",
+            "valor": 1000,
+            "moneda": "MXN",
+            "condicion": "pensionados"
+          },
+          {
+            "campo": "edad_meses",
+            "operador": ">=",
+            "valor": 252,
+            "expresion_original": "21 años",
+            "condicion": "general"
+          },
+          {
+            "campo": "edad_meses",
+            "operador": "<=",
+            "valor": 959,
+            "expresion_original": "79 años con 11 meses",
+            "condicion": "general"
+          },
+          {
+            "campo": "edad_meses",
+            "operador": ">=",
+            "valor": 480,
+            "expresion_original": "40 años",
+            "condicion": "pensionados IMSS"
+          },
+          {
+            "campo": "antiguedad_comprobante_meses",
+            "operador": "<=",
+            "valor": 3,
+            "condicion": "domicilio distinto al INE"
+          }
+        ]
+      }
+    },
+    {
+      "file": "referencias/bank_documents/DOC-03_Credito_personal_reglas.pdf",
+      "sha256": "f093b7b16ade46c0cf504d6690290fd694e2d6658d9c6e7d470f6dc88f60f9b8",
+      "title": "Crédito Personal Banamex: reglas principales del contrato",
+      "source_kind": "resumen_academico",
+      "origen": "sintetico",
+      "pilot_allowed": true,
+      "version": "1.0",
+      "consulted_at": "2026-11-14",
+      "vigencia": "No verificada fuera de la fecha de consulta del resumen",
+      "original_source": "Solicitud-Contrato de Crédito Personal Banamex, formato OR-CR-212, registro RECA 0300-140-000731/30-00405-0226, publicado en banamex.com y consultado el 14 de noviembre de 2026.",
+      "content_note": "Resumen en lenguaje sencillo de cláusulas del contrato público. Los ejemplos numéricos son ilustrativos.",
+      "requirements_by_section": {}
+    },
+    {
+      "file": "referencias/bank_documents/DOC-04_Credito_hipotecario.pdf",
+      "sha256": "ef9d90791e6f665a0d2b2862d883a72c61ab24b1d5b48f33e98833c66048d059",
+      "title": "Crédito hipotecario Banamex: solicitud, documentos y pasos",
+      "source_kind": "resumen_academico",
+      "origen": "sintetico",
+      "pilot_allowed": true,
+      "version": "1.0",
+      "consulted_at": "2026-11-14",
+      "vigencia": "No verificada fuera de la fecha de consulta del resumen",
+      "original_source": "Solicitud Única de Crédito Hipotecario Banamex, formato OR-HB-4529-S (febrero 2026), publicada en banamex.com y consultada el 14 de noviembre de 2026.",
+      "content_note": "Los datos y documentos provienen del formato público. Los pasos de la sección 7 son una redacción general del equipo.",
+      "requirements_by_section": {}
+    },
+    {
+      "file": "referencias/bank_documents/DOC-05_Aclaraciones_y_quejas.pdf",
+      "sha256": "9cff0575678a7f422b8cb9db9f7515e6a4b096e8ad135410161d27dbb2c58eaa",
+      "title": "Aclaraciones, cargos no reconocidos y quejas",
+      "source_kind": "resumen_academico",
+      "origen": "sintetico",
+      "pilot_allowed": true,
+      "version": "1.0",
+      "consulted_at": "2026-11-14",
+      "vigencia": "No verificada fuera de la fecha de consulta del resumen",
+      "original_source": "Cláusulas de aclaraciones y datos de la Unidad Especializada (UNE) del contrato de Crédito Personal Banamex (RECA 0300-140-000731/30-00405-0226), consultado el 14 de noviembre de 2026.",
+      "content_note": "Los plazos y datos de contacto provienen del contrato público. Los ejemplos con fechas son ilustrativos.",
+      "requirements_by_section": {}
+    },
+    {
+      "file": "referencias/bank_documents/DOC-06_Privacidad_y_derechos_ARCO.pdf",
+      "sha256": "c63653cfe2bbd3bcb26e74878a28cdb3b5894df926b0f0c12f08d6ec445baac0",
+      "title": "Aviso de privacidad de Banamex: datos personales y derechos ARCO",
+      "source_kind": "resumen_academico",
+      "origen": "sintetico",
+      "pilot_allowed": true,
+      "version": "1.0",
+      "consulted_at": "2026-11-14",
+      "vigencia": "No verificada fuera de la fecha de consulta del resumen",
+      "original_source": "Aviso de Privacidad Integral para clientes, sus representantes, usuarios y prospectos de clientes de Banamex (última modificación: 1 de febrero de 2026), publicado en banamex.com/privacidad-portal y consultado el 14 de noviembre de 2026.",
+      "content_note": "Resumen en lenguaje sencillo del aviso público. El ejemplo con fechas es ilustrativo.",
+      "requirements_by_section": {}
+    },
+    {
+      "file": "referencias/bank_documents/DOC-07_Conceptos_y_preguntas_frecuentes.pdf",
+      "sha256": "8b7665e21dd3eb7e438423c7e91d67a6c06a801e81ffa73182fbab3283d68c05",
+      "title": "Conceptos bancarios básicos y preguntas frecuentes",
+      "source_kind": "resumen_academico",
+      "origen": "sintetico",
+      "pilot_allowed": true,
+      "version": "1.0",
+      "consulted_at": "2026-11-14",
+      "vigencia": "No verificada fuera de la fecha de consulta del resumen",
+      "original_source": "Definiciones del contrato de Crédito Personal Banamex (RECA 0300-140-000731/30-00405-0226) y reglas generales del sistema financiero mexicano.",
+      "content_note": "Glosario en lenguaje sencillo. Las definiciones de las secciones 2 a 4 provienen del contrato público; las secciones 5 y 6 son reglas generales en México.",
+      "requirements_by_section": {}
+    },
+    {
+      "file": "referencias/bank_documents/DOC-08_Gobierno_de_datos_del_cliente.pdf",
+      "sha256": "b054f0182df5d281d257df3df594400376be530626f883d6a1b7c161053401ab",
+      "title": "Lineamiento de gobierno de datos del cliente",
+      "source_kind": "ejemplo_ilustrativo",
+      "origen": "sintetico",
+      "pilot_allowed": true,
+      "version": "1.0",
+      "consulted_at": "2026-11-14",
+      "vigencia": "No verificada fuera de la fecha de consulta del resumen",
+      "original_source": "Elaboración del equipo con base en buenas prácticas de gobierno de datos, el secreto bancario (artículo 142 de la Ley de Instituciones de Crédito) y la ley de protección de datos personales.",
+      "content_note": "EJEMPLO ILUSTRATIVO. Los niveles, roles y reglas de este documento fueron diseñados por el equipo para el proyecto; no son una política oficial de Banamex.",
+      "requirements_by_section": {}
+    },
+    {
+      "file": "referencias/bank_documents/DOC-09_Estado_de_cuenta.pdf",
+      "sha256": "0da315ede6d479020d3f6c22b1945079903e54ce7aa181908771256d92c20028",
+      "title": "Estado de cuenta: cómo consultarlo y descargarlo",
+      "source_kind": "resumen_academico",
+      "origen": "sintetico",
+      "pilot_allowed": true,
+      "version": "1.0",
+      "consulted_at": "2026-11-14",
+      "vigencia": "No verificada fuera de la fecha de consulta del resumen",
+      "original_source": "banamex.com, Centro de ayuda, «Descarga tu estado de cuenta desde BancaNet» y página «Obtén tus Estados de Cuenta», consultadas el 14 de noviembre de 2026.",
+      "content_note": "Todo el contenido proviene de las páginas públicas. Los costos son los vigentes en la fecha de consulta.",
+      "requirements_by_section": {}
+    },
+    {
+      "file": "referencias/bank_documents/DOC-10_Robo_o_extravio_de_tarjeta.pdf",
+      "sha256": "958d12e8705c3a5c7eb77cdbb08bcdf37f50e90dc318011be4a65b52c01fea91",
+      "title": "Robo o extravío de tarjeta: bloqueo y reporte",
+      "source_kind": "resumen_academico",
+      "origen": "sintetico",
+      "pilot_allowed": true,
+      "version": "1.0",
+      "consulted_at": "2026-11-14",
+      "vigencia": "No verificada fuera de la fecha de consulta del resumen",
+      "original_source": "banamex.com, Centro de ayuda, «Administración de tarjetas y cuentas» (App Banamex) y «Operaciones en Audiomático»; página de la Tarjeta de Crédito Clásica. Consultadas el 14 de noviembre de 2026.",
+      "content_note": "Todo el contenido proviene de las páginas públicas.",
+      "requirements_by_section": {}
+    },
+    {
+      "file": "referencias/bank_documents/DOC-11_Tarjeta_de_credito_Clasica.pdf",
+      "sha256": "119757cbf58218c2b23cbbc73add2cc8ca36beb5f2fe1a16a891caae931cb999",
+      "title": "Tarjeta de Crédito Clásica Banamex: requisitos, costos y fechas",
+      "source_kind": "resumen_academico",
+      "origen": "sintetico",
+      "pilot_allowed": true,
+      "version": "1.0",
+      "consulted_at": "2026-11-14",
+      "vigencia": "No verificada fuera de la fecha de consulta del resumen",
+      "original_source": "banamex.com, página de la Tarjeta de Crédito Clásica y artículo «¿Qué es la fecha de corte en tu tarjeta de crédito?», consultados el 14 de noviembre de 2026.",
+      "content_note": "Los requisitos, costos y fechas provienen de las páginas públicas y son los vigentes en la fecha de consulta. Los pasos de la sección 3 son una redacción general del equipo.",
+      "requirements_by_section": {
+        "2. Requisitos para solicitar la Tarjeta de Crédito Clásica": [
+          {
+            "campo": "ingreso_mensual",
+            "operador": ">=",
+            "valor": 7000,
+            "moneda": "MXN"
+          },
+          {
+            "campo": "edad_anios",
+            "operador": ">=",
+            "valor": 18
+          },
+          {
+            "campo": "antiguedad_comprobante_meses",
+            "operador": "<=",
+            "valor": 3
+          }
+        ]
+      }
+    },
+    {
+      "file": "referencias/bank_documents/DOC-12_Transferencias_y_Dimo.pdf",
+      "sha256": "c85ba7d1eeeb20e88350aa79732a2507e3bb133ea1acc4f54c741863f9f635ea",
+      "title": "Transferencias, SPEI y Dimo en la banca digital",
+      "source_kind": "resumen_academico",
+      "origen": "sintetico",
+      "pilot_allowed": true,
+      "version": "1.0",
+      "consulted_at": "2026-11-14",
+      "vigencia": "No verificada fuera de la fecha de consulta del resumen",
+      "original_source": "banamex.com, Centro de ayuda de BancaNet, «Transferencias y Pagos», y página «Envía y recibe dinero con Dimo», consultadas el 14 de noviembre de 2026.",
+      "content_note": "Todo el contenido proviene de las páginas públicas. Los montos y costos son los vigentes en la fecha de consulta.",
+      "requirements_by_section": {}
+    }
+  ],
+  "review_note": "Clasificación revisada a partir de los encabezados y avisos de los 12 PDF. Ninguno es un documento oficial. Cambios de hash requieren nueva revisión explícita."
+}

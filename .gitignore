@@ -25,10 +25,13 @@ output/
 *.dump
 *.pgdump
 *.backup
-catalogo/bank_documents_manifest.json
+# El manifiesto y las referencias públicas forman parte del corpus académico.
 catalogo/cards_dictionary.json
-catalogo/public_sources.json
+verification-*.json
 referencias/*
 !referencias/001_*.sql
 !referencias/002_*.sql
 !referencias/003_*.sql
+!referencias/bank_documents/
+referencias/bank_documents/*
+!referencias/bank_documents/DOC-*.pdf

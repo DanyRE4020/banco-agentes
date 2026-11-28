@@ -1,0 +1,31 @@
+{
+  "kind": "public_documentation",
+  "entries": [
+    {
+      "id": "banamex:nomina:documentos",
+      "kind": "public_documentation",
+      "product": "Crédito Nómina",
+      "description": "Documentos de Crédito Nómina: nacionales, INE; extranjeros, pasaporte y residencia o forma migratoria vigentes. Domicilio reciente (máximo tres meses) cuando difiere del INE: recibo de servicios o estado bancario. Con impedimento de huellas: pasaporte e INE.",
+      "source": {"title": "Crédito Nómina Banamex", "url": "https://www.banamex.com/es/personas/creditos/credito-de-nomina.html", "consulted_at": "2026-11-09", "section": "¿Qué necesito para solicitar mi Crédito de Nómina Banamex?; notas 9 y 11", "verification_status": "verified", "product": "Crédito Nómina"}
+    },
+    {
+      "id": "banamex:apertura:credito",
+      "kind": "public_documentation",
+      "description": "Apertura de crédito: identificación, comprobantes de ingresos y domicilio cuando proceda. Para pensionados de Crédito Nómina se menciona afiliación; los requisitos de extranjeros se detallan aparte.",
+      "source": {"title": "Requisitos para la apertura de cuentas y créditos", "url": "https://www.banamex.com/centro-de-ayuda/procesos-sucursales/apertura-de-productos-en-sucursal/requisitos-para-la-apertura", "consulted_at": "2026-11-09", "section": "Apertura de Crédito Persona Física: nacionalidad mexicana / extranjera", "verification_status": "verified", "scope": "Requisitos generales de apertura; no sustituye la ficha específica de Nómina"}
+    },
+    {
+      "id": "banamex:personal:contrato",
+      "kind": "public_documentation",
+      "product": "Crédito Personal",
+      "description": "El contrato aportado corresponde a Crédito Personal; no acredita los documentos específicos de Crédito Nómina.",
+      "source": {"title": "Solicitud-Contrato Crédito Personal Banamex", "url": "https://www.banamex.com/resources/pdf/es/personas/creditos/credito_personal/contrato_credito_personal.pdf", "consulted_at": "2026-11-09", "section": "Página 1, título y apertura del contrato; PDF de 14 páginas", "verification_status": "verified", "page": 1}
+    },
+    {
+      "id": "banamex:privacidad:portal",
+      "kind": "public_documentation",
+      "description": "El portal de privacidad enlaza avisos por entidad; no se verificó aquí el contenido íntegro de los avisos enlazados.",
+      "source": {"title": "Aviso de Privacidad Integral — portal Banamex", "url": "https://www.banamex.com/privacidad-portal", "consulted_at": "2026-11-09", "section": "Menú Aviso de privacidad: Banamex & Tarjetas y otros enlaces", "verification_status": "verified_portal_only", "limitation": "No se atribuyen al portal cláusulas de avisos no revisados ni las reglas simuladas de esta demo"}
+    }
+  ]
+}

@@ -43,10 +43,7 @@ class EmployeeGroupingModel(IsolationModel):
         elif self.agent == "orquestador" and response and response.name == "data_analytics" and "barras" in question:
             ids = [item["id"] for item in response.response.get("evidence", []) if "id" in item]
             if ids:
-                name, args = "data_graph", {"request": "Barras " + ", ".join(ids)}
-        elif self.agent == "data_graph" and response is None:
-            ids = list(dict.fromkeys(re.findall(r"\bR\d+\b", text)))
-            name, args = "preparar_grafica", {"resultados": ids, "tipo": "barras"}
+                name, args = "preparar_grafica", {"resultados": ids, "tipo": "barras"}
         if args is None:
             async for entry in super().generate_content_async(llm_request, stream):
                 yield entry

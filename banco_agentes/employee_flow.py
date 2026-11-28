@@ -43,7 +43,8 @@ async def employee_turn(question, trace, *, after_ranking=False):
         trace.records.append({"event": "access_blocked", "agent": "policy_code",
                               "reason": "employee_individual" if individual else "employee_only",
                               "profile": profile, "sql_executed": False})
-        response["answer"] = f"Acceso bloqueado. {policy}\n\nFuente: {reference}."
+        alternative = " Puedo mostrar conteos agregados de clientes y de campos faltantes." if individual else ""
+        response["answer"] = f"Acceso bloqueado. {policy}{alternative}\n\nFuente: {reference}."
         return response
 
     scope = ranking_scope(question)
@@ -66,13 +67,18 @@ async def employee_turn(question, trace, *, after_ranking=False):
                               else "No se pudo verificar el ranking en PostgreSQL de solo lectura.")
         return response
 
+    if any(row.get("posicion") != index or row.get("alias") != f"Titular {letter}"
+           for index, (row, letter) in enumerate(zip(rows, "ABCDE", strict=False), 1)) or len(rows) > 5:
+        response["answer"] = "No se pudo verificar el enmascaramiento del ranking."
+        return response
     title = f"Ranking de saldos de {product} al cierre de {month}"
     response["answer"] = f"{title}. {policy}\n\nFuente: {reference}.\n\nDatos sintéticos."
     response["tables"] = [{"title": title, "truncated": False,
                            "columns": [{"key": "posicion", "label": "Puesto"},
                                        {"key": "alias", "label": "Titular"},
                                        {"key": "saldo", "label": "Saldo"}],
-                           "rows": [{**row, "saldo": decimal_text(row["saldo"])} for row in rows]}]
+                           "rows": [{"posicion": row["posicion"], "alias": row["alias"],
+                                     "saldo": decimal_text(row["saldo"])} for row in rows]}]
     response["sources"].append(source_entry(DATASETS["saldos"].table))
     response["presentation"]["format"] = "tabla"
     return response
