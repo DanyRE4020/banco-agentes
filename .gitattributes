@@ -2,3 +2,7 @@ docker/postgres/*.sh text eol=lf
 docker/postgres/*.sql text eol=lf
 fixtures/documents/**/*.pdf binary
 evaluacion_banco_agentes.csv -text
+referencias/001_*.sql text eol=lf
+referencias/002_*.sql text eol=lf
+referencias/003_*.sql text eol=lf
+referencias/bank_documents/*.pdf binary

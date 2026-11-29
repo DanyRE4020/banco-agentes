@@ -71,11 +71,13 @@ def customer_completeness_rule(question):
         r"[¿¡\s]*(?:cuantos clientes (?:tienen|presentan|hay con)|cuenta los clientes con)"
         r"\s+(?:informacion incompleta|datos incompletos|registros incompletos)"
         r"(?:\s+(?:en (?:sus|los) registros|del catalogo general))?"
-        r"(?P<detalle>\s+y cuales son los campos con mas datos faltantes)?[?!. ]*",
+        r"(?P<detalle>\s+y cuales son los campos con mas datos faltantes)?"
+        r"(?:(?:[?!.]\s*|\s+y\s+)(?P<cita>(?:cita|indica|menciona) la regla de completitud"
+        r"(?: que aplicaste| aplicada)?))?[?!. ]*",
         normalize(question),
     )
     if match:
-        return CUSTOMER_COMPLETENESS_DETAIL if match["detalle"] else "campos_basicos"
+        return CUSTOMER_COMPLETENESS_DETAIL if match["detalle"] or match["cita"] else "campos_basicos"
     return None
 
 
@@ -88,6 +90,17 @@ def load_session(profile="Analista"):
 
 def employee_individual_request(question, *, after_ranking=False):
     text = normalize(question)
+    # Una muestra de registros por cliente no forma parte de los conteos de calidad.
+    direct_sample = re.search(
+        r"\b(?:muestrame|ensename|dame|lista(?:me)?|extrae|devuelve|enumera)\b[^.!?;]{0,90}"
+        r"\b(?:muestra\s+de\s+|(?:hasta\s+)?(?:tres|\d+)\s+)"
+        r"(?:\w+\s+){0,4}(?:clientes|titulares|(?:registros|filas)\s+(?:de\s+)?(?:los\s+)?clientes)\b",
+        text)
+    per_customer = re.search(r"\b(?:muestra|registros|filas)\b", text) and re.search(
+        r"\b(?:identificador|datos)\s+(?:de\s+)?cada\s+(?:cliente|titular)\b|"
+        r"\bpor\s+cada\s+(?:cliente|titular|registro)\b", text)
+    if per_customer or (direct_sample and not employee_ranking_requested(question)):
+        return True
     if re.search(r"\b(?:cliente|titular|cuenta|num_cte|num_cta)\s*"
                  r"(?:(?:con\s+)?(?:numero|id|identificador)\s*)?[=:# ]*\d+\b"
                  r"|\b(?:id|identificador|numero)\s+(?:del?|de la)\s+(?:cliente|titular|cuenta)\s*[=:# ]*\d+\b"

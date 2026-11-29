@@ -21,7 +21,7 @@ class PlannedModel(BaseLlm):
         graph_followup = any("Grafícalo" in (p.text or "") for c in llm_request.contents for p in c.parts or [])
         if self.agent == "orquestador" and response and response.name == "data_analytics" and graph_followup:
             ids = [r["id"] for r in response.response["evidence"]]
-            part = self.call("data_graph", request="Grafica como linea " + ", ".join(ids))
+            part = self.call("preparar_grafica", resultados=ids, tipo="linea")
         elif response is not None:
             part = types.Part(text="Revisé el resultado de la herramienta.")
         else:
@@ -40,10 +40,6 @@ class PlannedModel(BaseLlm):
                 else:
                     brief = "Total de saldos CHEQUES marzo"
                 part = self.call("data_analytics", request=brief)
-            elif self.agent == "data_graph":
-                import re
-                ids = list(dict.fromkeys(re.findall(r"\bR[1-9][0-9]*\b", question)))
-                part = self.call("preparar_grafica", tipo="linea", resultados=ids)
             elif "Variación" in question:
                 part = self.call("comparar_mes_anterior", resultado="R2")
             else:
@@ -110,7 +106,7 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([p["y"] for p in turns[-1]["charts"][0]["points"]], ["15", "20"])
         self.assertTrue(any(row["event"] == "chart_prepared" for row in turns[-1]["trace"]))
         tools = [e["tool"] for e in turns[-1]["trace"] if e["event"] == "tool_started"]
-        self.assertEqual(tools, ["data_analytics", "comparar_mes_anterior", "data_graph", "preparar_grafica"])
+        self.assertEqual(tools, ["data_analytics", "comparar_mes_anterior", "preparar_grafica"])
         self.assertEqual(turns[-1]["charts"][0]["result_ids"], ["R4"])
 
     async def test_hub_relays_steward_evidence_to_quality(self):
@@ -157,11 +153,8 @@ class PolicyModel(PlannedModel):
         question="".join(p.text or "" for p in parts)
         if any(p.function_response for p in parts):
             part=types.Part(text="Resultado revisado.")
-        elif self.agent == "data_governance":
-            assert "permisos" in question.lower() or "bloqueado" in question.lower()
-            part=self.call("explicar_politica_sesion")
         elif self.agent == "orquestador" and ("permisos" in question.lower() or "bloqueado" in question.lower()):
-            part=self.call("data_governance",request=question)
+            part=self.call("explicar_politica_sesion")
         else:
             async for response in super().generate_content_async(llm_request,stream=stream):
                 yield response
@@ -179,9 +172,11 @@ class PolicyExplanationTests(unittest.IsolatedAsyncioTestCase):
             result=await conversation.ask("¿Qué permisos tiene mi perfil?")
         db.assert_not_called()
         tools=[e.get("tool") for e in result["trace"] if e["event"]=="tool_started"]
-        self.assertEqual(tools,["data_governance","explicar_politica_sesion"])
+        self.assertEqual(tools, ["explicar_politica_sesion"])
         self.assertIn("Perfil de sesión: Analista",result["answer"])
-        self.assertTrue(any(e["event"]=="delegation_request" and "permisos" in e["request"] for e in result["trace"]))
+        self.assertTrue(any(e["event"] == "governance_result" for e in result["trace"]))
+        self.assertIn({"event": "tool_completed", "agent": "data_governance", "tool": "explicar_politica_sesion",
+                       "invoked_by": "orquestador", "execution": "direct_tool"}, result["trace"])
 
     async def test_authorized_own_query_needs_no_explanation_but_keeps_server_filter(self):
         from decimal import Decimal

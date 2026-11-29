@@ -283,7 +283,7 @@ input:focus-visible, textarea:focus-visible {
 .composer-note { max-width: 800px; margin-inline: auto; }
 .composer {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: end;
   gap: 12px;
   padding: 12px 14px 12px 18px;
@@ -322,6 +322,19 @@ input:focus-visible, textarea:focus-visible {
   line-height: 1;
 }
 #attach:hover { background: var(--ice); }
+#model-provider {
+  align-self: center;
+  min-height: 32px;
+  max-width: min(150px, 37vw);
+  padding: 4px 5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--petrol);
+  font-size: 12px;
+}
+#model-provider:disabled { opacity: 1; }
+#model-provider:focus-visible { outline: 2px solid #26778c; outline-offset: 2px; }
 #send {
   display: grid;
   place-items: center;
@@ -433,6 +446,8 @@ input:focus-visible, textarea:focus-visible {
   .suggestions button span { display: inline; margin-right: 10px; font-size: 15px; }
   .suggestions button small { margin-top: 4px; }
   .composer { gap: 8px; }
+  .composer textarea:placeholder-shown { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+  #model-provider { font-size: 10px; }
   .composer-area { padding: 10px 14px 12px; }
   .composer-note { font-size: 9px; }
   .message.assistant { padding: 18px; }
