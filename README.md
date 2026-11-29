@@ -66,9 +66,28 @@ New-Item -ItemType Directory -Path output -Force | Out-Null
 .\.venv\Scripts\python.exe -m banco_agentes.rag_ingest --report output/indice-rag.json
 ```
 
-Las citas del corpus identifican el archivo, página, sección y versión. Las referencias públicas de catalogo/public_sources.json enlazan a sus fuentes originales. Para habilitar el diccionario técnico de tarjetas, coloca localmente el Excel autorizado Base Cards para TEC - Diccionario de Variables (1).xlsx en referencias/ y genera su catálogo con .\.venv\Scripts\python.exe -m banco_agentes.knowledge. El catálogo conserva el hash, hoja y fila del original.
+Las citas del corpus identifican el archivo, página, sección y versión. El catálogo público incluido en `catalogo/public_sources.json` conserva los enlaces a sus fuentes originales.
 
-Los archivos de fixtures/documents son ejemplos ficticios. La suite usa dobles para el modelo.
+## Dependencias locales del diccionario de tarjetas
+
+El corpus académico, el catálogo SQL, las consultas de saldos y movimientos, Data Quality, las gráficas, los adjuntos y los PDF ejecutivos funcionan con sus servicios locales habituales sin el Excel de tarjetas. El lector de adjuntos sigue requiriendo el modelo configurado para archivos visuales y la recuperación del corpus requiere pgvector y embeddings.
+
+La búsqueda léxica `buscar_documentacion` necesita ambos archivos locales. Esto incluye las definiciones de tarjetas, como NCLAMTS, y las preguntas sobre documentación pública cuando se resuelven por esa ruta. Data Steward puede usar el corpus académico por separado.
+
+1. Coloca tu copia autorizada y sin modificaciones en `referencias/Base Cards para TEC - Diccionario de Variables (1).xlsx`.
+2. Genera `catalogo/cards_dictionary.json` desde ese mismo Excel. Si ya tienes ambos archivos de una instalación local, puedes copiar el par y comprobar el hash antes de arrancar.
+
+```powershell
+.\.venv\Scripts\python.exe -m banco_agentes.knowledge
+$excel = 'referencias\Base Cards para TEC - Diccionario de Variables (1).xlsx'
+$catalogo = Get-Content -LiteralPath 'catalogo\cards_dictionary.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+$hash = (Get-FileHash -LiteralPath $excel -Algorithm SHA256).Hash
+if ($hash -ne $catalogo.source_sha256) { throw 'El Excel y el catálogo no corresponden a la misma versión' }
+```
+
+El importador guarda el SHA-256, la hoja y la fila de origen. La búsqueda vuelve a calcular el hash y rechaza un par inconsistente. Si cambias el Excel por otra versión autorizada, vuelve a generar el JSON. Ambos archivos están ignorados por Git. La suite completa requiere ese par local para las pruebas de búsqueda léxica.
+
+Los archivos de `fixtures/documents` son ejemplos ficticios. La suite usa dobles para el modelo.
 
 ```powershell
 .\.venv\Scripts\python.exe -B -m unittest discover -s tests
