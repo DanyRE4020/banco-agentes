@@ -32,7 +32,8 @@ def signature(result, *, balances=False):
     filters = tuple(plan.get(key) for key in (
         "metrica", "base", "conjunto", "campo", "desde", "hasta", "persona", "segmento", "codigo", "alcance"
     ))
-    return filters + (groups, result["units"], result["table"], result["scope"])
+    return filters + (groups, result["units"], result["table"], result["scope"],
+                      result.get("inventory_balance_metric") == "saldo_a_favor")
 
 
 def balance_chart(results, rows, kind, *, require_value=True):
@@ -83,12 +84,19 @@ def balance_chart(results, rows, kind, *, require_value=True):
                            "result_ids": [key for _, key in values]})
     citations = list(dict.fromkeys(source for r in results for source in r["sources"]))
     purchases = is_purchase_plan(plan)
-    return {"type": kind, "title": "Compras de TDC por mes" if purchases else f"{plan['metrica'].capitalize()} de saldos",
-            "x_label": "Mes", "y_label": "Importe de compras" if purchases else plan["metrica"].capitalize(),
+    metric = plan["metrica"]
+    title = f"{metric.capitalize()} de saldos"
+    y_label = metric.capitalize()
+    if purchases:
+        title, y_label = "Compras de TDC por mes", "Importe de compras"
+    elif results[0].get("inventory_balance_metric") == "saldo_a_favor":
+        metric = "saldo_a_favor"
+        title = y_label = "Saldo a favor"
+    return {"type": kind, "title": title, "x_label": "Mes", "y_label": y_label,
             "period": cuts[0] if len(cuts) == 1 else f"{cuts[0]} a {cuts[-1]}",
             "units": results[0]["units"], "source": results[0]["table"], "citations": citations,
             "points": points, "series": series, "schema_version": 2,
-            "result_ids": [r["id"] for r in results], "metric": plan["metrica"]}
+            "result_ids": [r["id"] for r in results], "metric": metric}
 
 
 def chart_for_results(results, kind="auto"):

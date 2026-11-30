@@ -15,7 +15,7 @@ COLUMNS = {"mes": "Mes", "producto": "Producto", "persona": "Tipo de persona",
            "segmento": "Segmento", "movimiento": "Movimiento", "valor": "Resultado",
            "desde": "Desde", "hasta": "Hasta", "frecuencia": "Frecuencia",
            "apertura": "Apertura media", "cierre": "Cierre medio"}
-METRICS = {"total": "saldo total", "promedio": "saldo medio", "minimo": "saldo mínimo",
+METRICS = {"total": "saldo total", "saldo_a_favor": "saldo a favor", "promedio": "saldo medio", "minimo": "saldo mínimo",
            "maximo": "saldo máximo", "mediana": "mediana del saldo",
            "desviacion": "desviación estándar muestral del saldo",
            "neto": "efecto neto de los movimientos",

@@ -1,2 +1,3 @@
 docker/postgres/*.sh text eol=lf
 docker/postgres/*.sql text eol=lf
+/referencias/bank_documents/*.pdf -text

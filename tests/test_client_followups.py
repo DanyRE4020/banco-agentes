@@ -28,6 +28,7 @@ COMPARACION = "Compara en una gráfica de barras el saldo a favor de mis cuentas
 MENSUAL = ("Muéstrame mis compras con tarjeta de crédito por mes, de febrero a junio de 2026, "
            "en una gráfica de barras. ¿En qué mes gasté más?")
 LINEA = "Muéstrame lo anterior en una gráfica de línea."
+LINEA_PARAFRASIS = "Ahora muéstrame lo anterior pero en una gráfica de línea."
 TRIMESTRAL = "Ahora agrúpalas por trimestre calendario y muéstralas en barras."
 ANUAL = "Ahora muéstrame el total anual de esas mismas compras para el mismo período."
 GRAFICA_FALLIDA = "Grafica las compras por trimestre."
@@ -130,6 +131,8 @@ class ReplayModel(BaseLlm):
                 part = call("agrupar_compras_propias", agrupacion=grouping, resultado_base=base, periodo=period)
             elif request_denial():
                 part = call("explicar_politica_sesion")
+            elif question in (LINEA, LINEA_PARAFRASIS):
+                part = call("preparar_grafica", resultados=["R1"], tipo="linea")
             elif question == GRAFICA_FALLIDA:
                 part = call("preparar_grafica", resultados=["R1"], tipo="barras")
             else:
@@ -159,8 +162,8 @@ class ReplayModel(BaseLlm):
                          "Los importes se muestran en la gráfica de barras.")
         elif response.name == "data_analytics":
             ids = [item["id"] for item in response.response.get("evidence", []) if "id" in item]
-            if question in (MENSUAL, LINEA):
-                part = call("preparar_grafica", resultados=ids, tipo="linea" if question == LINEA else "barras")
+            if question == MENSUAL:
+                part = call("preparar_grafica", resultados=ids, tipo="barras")
             else:
                 part = final(ids)
         else:
@@ -281,6 +284,9 @@ class ClientFollowupTests(unittest.TestCase):
         reply = self.ask(thread, BARRAS_8011)
         chart, = reply["charts"]
         self.assertEqual((chart["type"], chart["period"], chart["result_ids"]), ("barras", "2026-06", ["R3"]))
+        self.assertEqual((chart["title"], chart["y_label"]), ("Saldo a favor", "Saldo a favor"))
+        self.assertIn("saldo a favor", reply["answer"])
+        self.assertNotIn("saldo total", reply["answer"])
         self.assertEqual({p["label"]: p["y"] for p in chart["points"]}, {"AHORRO": "783.28", "CHEQUES": "10048.02"})
         events = self.assert_hub_tools(BARRAS_8011, reply,
             ("proyectar_saldos_propios", {"productos": ["AHORRO", "CHEQUES"], "corte": "ultimo",
@@ -370,15 +376,23 @@ class ClientFollowupTests(unittest.TestCase):
     def test_purchase_followups_keep_months_and_use_current_quarter_result(self):
         thread = self.new_thread()
         months = [f"2026-{month:02}" for month in range(2, 7)]
-        for question, kind in ((MENSUAL, "barras"), (LINEA, "linea")):
+        for question, kind in ((MENSUAL, "barras"), (LINEA, "linea"), (LINEA_PARAFRASIS, "linea")):
             reply = self.ask(thread, question)
             chart = reply["charts"][0]
             self.assertEqual(chart["type"], kind)
             self.assertEqual(chart["series"][0]["x"], months)
             self.assertEqual(chart["series"][0]["y"], IMPORTES)
             self.assertIn("1,131.49", reply["answer"])
-            self.assert_hub_tools(question, reply,
-                ("preparar_grafica", {"resultados": chart["result_ids"], "tipo": kind}))
+            events = self.assert_hub_tools(question, reply,
+                ("preparar_grafica", {"resultados": ["R1"], "tipo": kind}))
+            self.assertEqual(chart["result_ids"], ["R1"])
+            self.assertEqual(reply["presentation"]["result_ids"], ["R1"])
+            if kind == "linea":
+                reused, = (e for e in events if e["event"] == "graph_results_reused")
+                self.assertEqual(reused["result_ids"], ["R1"])
+                self.assertFalse(reused["sql_executed"])
+                self.assertFalse(any(e.get("sql_executed") for e in events))
+                self.own_db.assert_called_once()
         reply = self.ask(thread, TRIMESTRAL)
         self.assertEqual(len(reply["charts"]), 1)
         chart = reply["charts"][0]
@@ -395,6 +409,29 @@ class ClientFollowupTests(unittest.TestCase):
         self.assertEqual(plan["plan"]["agrupar"], ["trimestre"])
         self.assertEqual(request["result_ids"], chart["result_ids"])
         self.assertEqual(chart["result_ids"], [plan["id"]])
+        self.global_db.assert_not_called()
+
+    def test_graph_history_is_local_to_the_authenticated_conversation(self):
+        origin = self.new_thread()
+        self.assertEqual(self.ask(origin, MENSUAL)["charts"][0]["result_ids"], ["R1"])
+
+        other_thread = self.new_thread()
+        reply = self.ask(other_thread, LINEA)
+        self.assertFalse(reply["charts"] or reply["tables"])
+        self.assertIn("resultados verificados", reply["answer"])
+        self.assertFalse(any(e["event"] == "graph_results_reused" for e in self.trace(reply)))
+
+        with TestClient(self.client.app, base_url="http://127.0.0.1") as other_client:
+            other_client.post("/api/login", json={"username": "cliente_b",
+                                                "password": "prueba-fixture-cli01"}).raise_for_status()
+            response = other_client.post("/api/chat", json={"conversation_id": origin, "question": LINEA})
+            self.assertEqual(response.status_code, 404)
+            other_id = other_client.post("/api/conversations").raise_for_status().json()["conversation_id"]
+            reply = other_client.post("/api/chat", json={"conversation_id": other_id,
+                                                         "question": LINEA}).raise_for_status().json()
+        self.assertFalse(reply["charts"] or reply["tables"])
+        self.assertFalse(any(e["event"] == "graph_results_reused" for e in self.trace(reply)))
+        self.own_db.assert_called_once()
         self.global_db.assert_not_called()
 
     def test_annual_uses_same_own_purchases_after_quarter(self):
