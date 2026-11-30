@@ -19,9 +19,9 @@ from .evidence import compact_evidence
 from .governance import (REQUEST, SESSION, authorize, authorize_technical_catalog, format_governance,
                          request_denial, review_policy)
 from .knowledge import format_documents, search_documents
-from .plans import execute_plan
+from .plans import balance_months, balance_products, execute_plan
 from .semantics import BALANCE_OPENING_RULE, BALANCE_OPENING_SOURCE, DATASETS, PRODUCTS, describe_dataset
-from .variation import VariationRequest, rate_chart, variation_report
+from .variation import VariationRequest, balance_evolution, rate_chart, variation_report
 from .client_access import (CLIENT_TABLES, DEFAULT_PURCHASE_PERIOD, balances_from_inventory, is_purchase_plan,
                             is_purchase_total, purchase_plan, query_accounts, verified_purchase_periods, verified_purchases)
 
@@ -78,9 +78,11 @@ def plan_options(options, *, quality=False):
 
 
 class Turn:
-    def __init__(self, trace, memory):
+    def __init__(self, trace, memory, *, history_verified=False):
         self.trace = trace
         self.memory = memory
+        self.history_verified = history_verified
+        self.evolution = None
         self.results = []
         self.documentation = []
         self.field_definitions = {}
@@ -261,27 +263,50 @@ class Turn:
 
     def graph_results(self, *, include_history=False):
         results = self.results
-        if include_history and SESSION.get().profile == "Cliente":
-            # Conversation valida la pertenencia de la memoria antes de crear Turn.
-            previous = [r for r in self.memory.get("results", []) if r["status"] == "ok" and r.get("rows")
-                        and r.get("scope") == "propio" and r.get("table") in CLIENT_TABLES.values()]
-            results = previous + results
+        if include_history:
+            profile = SESSION.get().profile
+            allowed = (("propio", set(CLIENT_TABLES.values())) if profile == "Cliente" else
+                       ("global", {dataset.table for dataset in DATASETS.values()})
+                       if profile == "Analista" and self.history_verified else None)
+            if allowed:
+                scope, tables = allowed
+                previous = [r for r in self.memory.get("results", []) if r["status"] == "ok" and r.get("rows")
+                            and r.get("scope") == scope and r.get("table") in tables]
+                results = previous + results
         return [r for r in results if r.get("agent") == "data_analytics" and r["plan"]["metrica"] != "cuentas_propias" and (
             r["status"] == "ok" or (r["status"] == "partial" and r.get("series_rows"))
             or (r["status"] == "insufficient" and r.get("series_rows") == [] and r["plan"]["producto"]))]
 
+    def chart_inputs(self, ids):
+        if (not isinstance(ids, list) or not ids or len(ids) > 16
+                or any(not isinstance(key, str) or not re.fullmatch(r"R[1-9][0-9]{0,5}", key) for key in ids)
+                or len(set(ids)) != len(ids)):
+            return [], {"status": "invalid_chart", "reason": "invalid_ids",
+                        "message": "Usa entre uno y dieciséis IDs distintos de resultados verificados."}
+        known = {r["id"]: r for r in self.graph_results(include_history=True)}
+        if any(key not in known for key in ids):
+            return [], {"status": "invalid_chart", "reason": "result_unavailable",
+                        "message": "Alguno de los resultados verificados elegidos no está disponible en esta conversación."}
+        candidates = [known[key] for key in ids]
+        for result in candidates:
+            if denial := self.authorize_result(result):
+                return [], denial
+        return candidates, None
+
+    def remember_graph_inputs(self, candidates):
+        current_ids = {result.get("id") for result in self.results}
+        reused = [result for result in candidates if result["id"] not in current_ids]
+        if reused:
+            self.results.extend(reused)
+            self.trace.records.append({"event": "graph_results_reused", "agent": "data_graph",
+                                       "result_ids": [result["id"] for result in reused], "sql_executed": False})
+
     def direct_graph(self, resultados, tipo):
         self.trace.records.append({"event": "graph_requested", "agent": "data_graph", "result_ids": resultados, "type": tipo})
-        known = {r["id"]: r for r in self.graph_results(include_history=True)}
-        if (not isinstance(resultados, list) or not resultados or len(resultados) > 16
-                or any(not isinstance(key, str) or not re.fullmatch(r"R[1-9][0-9]{0,5}", key)
-                       for key in resultados)
-                or len(set(resultados)) != len(resultados)
-                or any(key not in known for key in resultados)):
-            message = "Usa IDs distintos de resultados verificados disponibles para esta gráfica."
-            self.chart_issues.append(message)
-            return {"status": "invalid_chart", "message": message}
-        candidates = [known[key] for key in resultados]
+        candidates, issue = self.chart_inputs(resultados)
+        if issue:
+            self.chart_issues.append(issue["message"])
+            return issue
         purchases = [r for r in candidates if is_purchase_plan(r["plan"])]
         if purchases and (
             (self.purchase_graph_id and resultados != [self.purchase_graph_id])
@@ -291,22 +316,50 @@ class Turn:
             self.chart_issues.append(message)
             return {"status": "invalid_chart", "message": message}
         self.trace.records.append({"event": "graph_selection", "agent": "orquestador", "result_ids": resultados})
-        for item in candidates:
-            denial = self.authorize_result(item)
-            if denial:
-                return denial
         self.trace.records.append({"event": "agent_started", "agent": "data_graph", "execution": "direct_tool"})
         self.trace.records.append({"event": "graph_input", "agent": "data_graph", "result_ids": resultados,
                               "results": [compact_result(item) for item in candidates]})
         prepared = self.prepare_chart(candidates, tipo)
         if prepared["status"] == "chart":
-            current_ids = {result.get("id") for result in self.results}
-            reused = [result for result in candidates if result["id"] not in current_ids]
-            if reused:
-                self.results.extend(reused)
-                self.trace.records.append({"event": "graph_results_reused", "agent": "data_graph",
-                                           "result_ids": [result["id"] for result in reused], "sql_executed": False})
+            self.evolution = None
+            self.remember_graph_inputs(candidates)
         return prepared
+
+    def analyze_balance_evolution(self, ids, products, period, kind, include_series):
+        candidates, issue = self.chart_inputs(ids)
+        if issue:
+            return issue
+        try:
+            products = balance_products(products)
+            months = balance_months(period)
+            if len(months) < 2:
+                raise ValueError("El crecimiento necesita dos cierres distintos.")
+            rates, chart, missing = balance_evolution(candidates, products, months, kind)
+        except ValueError as error:
+            return {"status": "invalid_chart", "reason": "incompatible_evidence", "message": str(error)}
+        self.trace.records.append({"event": "balance_evolution", "agent": "data_analytics",
+                                   "result_ids": rates["result_ids"] if rates else [], "requested_ids": ids,
+                                   "periodo": period, "products": products, "missing": missing,
+                                   "serie_solicitada": include_series,
+                                   "crecimiento": {s["name"]: s["y"][0] for s in rates["series"]} if rates else {},
+                                   "sql_executed": False})
+        if not rates:
+            return {"status": "insufficient", "reason": "missing_endpoints", "meses_faltantes": missing,
+                    "message": "Faltan saldos verificados en los cierres necesarios para calcular el crecimiento."}
+
+        chart = chart if include_series else None
+        result_ids = rates["result_ids"]
+        self.remember_graph_inputs([r for r in candidates if r["id"] in result_ids])
+        self.evolution = {"rates": rates, "chart": chart, "missing": missing if include_series else {}}
+        self.charts[:] = [chart] if chart else []
+        self.chart_issues.clear()
+        if chart:
+            self.trace.records.append({"event": "chart_prepared", "agent": "data_graph", "type": chart["type"],
+                                       "result_ids": result_ids, "points": len(chart["points"]), "chart": chart,
+                                       "sql_executed": False})
+        return {"status": "partial" if self.evolution["missing"] else "ok", "result_ids": result_ids,
+                "crecimiento": {s["name"]: s["y"][0] for s in rates["series"]},
+                "serie_preparada": chart is not None, "meses_faltantes": self.evolution["missing"]}
 
     def prepare_chart(self, candidates, kind, *, rates=None):
         for result in candidates:
@@ -324,7 +377,7 @@ class Turn:
                 chart = chart_for_results(candidates, kind)
         except ValueError as error:
             self.chart_issues.append(str(error))
-            return {"status": "invalid_chart", "message": str(error)}
+            return {"status": "invalid_chart", "reason": "incompatible_evidence", "message": str(error)}
         self.charts[:] = [chart]
         self.chart_issues.clear()
         self.trace.records.append({"event": "chart_prepared", "agent": "data_graph", "result_ids": chart["result_ids"],
@@ -368,7 +421,7 @@ class Turn:
     def reuse_variation(self):
         from .response_layout import PresentationChoice
 
-        if not self.variation or not self.variation.followup:
+        if not self.variation or not self.variation.followup or self.variation.monthly_series:
             return None
         if self.variation.followup == "tasas":
             ids = self.memory.get("variation_scope", {}).get("result_ids", [])
@@ -794,11 +847,39 @@ def build_general_agents(turn, model_factory=None):
         """
         return turn.regroup_purchases(agrupacion, resultado_base, periodo)
 
+    def consultar_saldos_por_corte(productos: list[str], meses: list[str] | None = None, periodo: str = "") -> dict:
+        """Consulta los saldos totales agrupados por cada producto y cada mes elegidos.
+
+        Args:
+            productos: Códigos solicitados del catálogo.
+            meses: Lista de cortes AAAA-MM separados. Usa esta lista para meses puntuales.
+            periodo: Intervalo continuo AAAA-MM/AAAA-MM. Usa meses o periodo, dejando el otro vacío.
+        """
+        start, _, end = periodo.partition("/")
+        plan = dict(metrica="total", conjunto="saldos", alcance="global", producto="", productos=productos,
+                    desde=start, hasta=end, **plan_options("agrupar=mes,producto;campo=saldo_mes"))
+        if meses is not None:
+            plan["meses"] = meses
+        return compact_result(turn.execute(plan))
+
+    def analizar_evolucion_saldos(resultados: list[str], productos: list[str], periodo: str,
+                                  serie_mensual: bool = True, tipo: Literal["linea", "barras"] = "linea") -> dict:
+        """Calcula el crecimiento acumulado y, si se pide, prepara la gráfica de saldos mes a mes.
+
+        Args:
+            resultados: IDs de saldos verificados de este turno o conversación. Combina bloques sin superposición.
+            productos: Códigos que deben compararse.
+            periodo: Intervalo del análisis AAAA-MM/AAAA-MM.
+            serie_mensual: Incluye una gráfica de los saldos de cada mes. Indica cuáles faltan para prepararla.
+            tipo: Línea o barras para la serie de saldos.
+        """
+        return turn.analyze_balance_evolution(resultados, productos, periodo, tipo, serie_mensual)
+
     def preparar_grafica(resultados: list[str], tipo: Literal["auto", "barras", "linea", "histograma", "dispersion"] = "auto") -> dict:
         """Representa los resultados elegidos por el hub, sin consultar ni calcular métricas.
 
         Args:
-            resultados: IDs verificados del turno. Para Cliente admite también resultados propios de este hilo.
+            resultados: IDs verificados del turno o del mismo chat que el perfil autenticado puede consultar.
             tipo: auto, barras, linea, histograma o dispersion. Saldos mensuales compatibles admiten varias series.
         """
         return turn.direct_graph(resultados, tipo)
@@ -842,6 +923,8 @@ def build_general_agents(turn, model_factory=None):
     hub_tools = [FunctionTool(explicar_politica_sesion)]
     if not request_denial() or turn.pending_purchase_scope:
         hub_tools.append(FunctionTool(preparar_grafica))
+        if profile == "Analista":
+            hub_tools.extend((FunctionTool(consultar_saldos_por_corte), FunctionTool(analizar_evolucion_saldos)))
         if profile == "Cliente":
             hub_tools.append(FunctionTool(agrupar_compras_propias))
             if not turn.pending_purchase_scope:
@@ -872,7 +955,8 @@ def build_general_agents(turn, model_factory=None):
 
     def record_hub_decision(callback_context, llm_response):
         del callback_context
-        direct = {"proyectar_saldos_propios", "agrupar_compras_propias", "preparar_grafica"}
+        direct = {"proyectar_saldos_propios", "agrupar_compras_propias", "preparar_grafica",
+                  "consultar_saldos_por_corte", "analizar_evolucion_saldos"}
         for part in (llm_response.content.parts or []) if llm_response.content else ():
             if part.function_call and part.function_call.name in direct:
                 trace.records.append({"event": "hub_tool_selected", "agent": "orquestador",

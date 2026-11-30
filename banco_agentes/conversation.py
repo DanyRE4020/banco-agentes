@@ -544,7 +544,7 @@ class Conversation:
             if denied and not pending_purchase:
                 trace.records.append({"event": "access_blocked", "agent": "policy_code", "reason": denied,
                                       "sql_executed": False, "profile": self.identity.profile})
-            turn = Turn(trace, memory)
+            turn = Turn(trace, memory, history_verified=self.web_bound)
             turn.pending_purchase_scope = pending_purchase
             turn.variation = variation_request(question, memory.get("variation_scope", {}).get("rate_mode"),
                 has_balances=bool(memory.get("balance_chart") or memory.get("last_ids")))
@@ -609,7 +609,7 @@ class Conversation:
                     if not answer:
                         answer = "No se obtuvo una respuesta final verificable. Reformula el alcance de la pregunta."
                     turn.presentation_choice, answer = decode_final(answer)
-                if turn.variation and turn.variation.plot and not turn.charts and not turn.chart_issues:
+                if turn.variation and not turn.evolution and turn.variation.plot and not turn.charts and not turn.chart_issues:
                     selected = turn.presentation_choice.resultados
                     candidates = [r for r in turn.graph_results() if not selected or r["id"] in selected]
                     if candidates:
@@ -629,7 +629,7 @@ class Conversation:
             fields = presentation_fields(turn)
             if self.web_bound and self.identity.profile == "Analista" and can_present_results(turn):
                 self.remember_report(snapshot(presentation_results(turn), charts,
-                                              turn.rag_citations, turn.variation))
+                                              turn.rag_citations, turn.variation, evolution=turn.evolution))
             return {"question": question, "answer": answer, "charts": charts, "trace": trace.records,
                     **fields, "total_seconds": time.perf_counter() - start}
         except Exception as error:

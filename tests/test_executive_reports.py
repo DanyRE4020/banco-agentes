@@ -328,5 +328,5 @@ class ExecutiveReportFlowTests(unittest.TestCase):
         incomplete = self.chat(own_request)
         self.assertNotIn("report_id",incomplete)
         self.assertIn("no pudo verificarse",incomplete["answer"])
-        self.assertEqual(len(self.catalogues),2)
+        self.assertEqual(len(self.catalogues),1)
         self.renderer.assert_not_called()

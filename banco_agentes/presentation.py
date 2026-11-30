@@ -79,7 +79,8 @@ def purchase_period_label(plan, group, value):
 
 
 def scope_text(plan):
-    scope = f"de {plan['producto']}" if plan.get("producto") else "del conjunto consultado"
+    products = plan.get("productos") or ([plan["producto"]] if plan.get("producto") else [])
+    scope = f"de {', '.join(products)}" if products else "del conjunto consultado"
     if plan.get("persona") in {"PF", "PM"}:
         scope += " para personas " + ("físicas" if plan["persona"] == "PF" else "morales")
     if plan.get("segmento"):
@@ -94,6 +95,9 @@ def period_text(plan):
     if not start:
         return "en el catálogo disponible"
     if start != end:
+        cuts = plan.get("periodos", ())
+        if cuts and len(cuts) != int(end[-2:]) - int(start[-2:]) + 1:
+            return "en los cierres de " + " y ".join(month_text(f"{value // 100}-{value % 100:02d}") for value in cuts)
         return f"entre {month_text(start)} y {month_text(end)}"
     if plan["conjunto"] == "saldos":
         return f"al cierre de {month_text(start)}"

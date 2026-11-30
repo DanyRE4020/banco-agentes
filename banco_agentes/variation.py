@@ -29,6 +29,7 @@ class VariationRequest:
     months: tuple = ()
     years: tuple = ()
     show_max: bool = False
+    monthly_series: bool = False
 
     @property
     def graph_kind(self):
@@ -75,6 +76,7 @@ def variation_request(question, previous_mode=None, *, has_balances=False):
             r"\b(?:estos|esos|aquellos) saldos\b|\bsaldos (?:ya )?(?:mostrad[oa]s|consultad[oa]s|"
             r"guardad[oa]s|anteriores|previos|que (?:ya )?(?:mostraste|consultaste))\b", text)
         filters = re.search(r"\b(?:segmentos?|personas?|pf|pm|codigo|filtros?)\b", text)
+        monthly_series = bool(re.search(r"\b(?:evolucion\w*|trayectoria|serie|tendencia)\b", text))
         if previous_balances and not filters:
             selected_products = tuple(dict.fromkeys(p.upper() for p in re.findall(rf"\b(?:{products})\b", text)))
             named = {i for i, name in enumerate(MONTHS) if name and re.search(rf"\b{name}\b", text)}
@@ -83,7 +85,7 @@ def variation_request(question, previous_mode=None, *, has_balances=False):
             return VariationRequest("mensual" if monthly else "periodo", plot, kind, formula,
                                     followup="saldos_mostrados", compare=compare, calculation=calculation,
                                     products=selected_products, months=tuple(sorted(named | numeric)), years=years,
-                                    show_max=bool(re.search(r"\b(?:crecio|aumento|subio) mas\b|\bmayor crecimiento\b", text)))
+                                    monthly_series=monthly_series, show_max=bool(re.search(r"\b(?:crecio|aumento|subio) mas\b|\bmayor crecimiento\b", text)))
         return VariationRequest("mensual" if monthly else "periodo", plot, kind, formula,
                                 compare=compare, calculation=calculation)
     return None
@@ -103,6 +105,10 @@ def variation_report(results, mode, *, include_calculation=False, products=()):
     if products:
         complete = [[row for row in block if row["producto"] in products] for block in complete]
     base = balance_chart(results, complete, "barras", require_value=False)
+    return rates_from_balance(base, mode, include_calculation=include_calculation)
+
+
+def rates_from_balance(base, mode, *, include_calculation=False):
     cuts = base["series"][0]["x"]
     if len(cuts) < 2:
         raise ValueError("Indica un saldo base y un saldo final de meses distintos para calcular el porcentaje.")
@@ -140,6 +146,51 @@ def variation_report(results, mode, *, include_calculation=False, products=()):
     return {**base, "series": series, "rate_mode": mode, "cuts": cuts, "metric": "variacion_porcentual",
             "units": "%", "x_label": "Mes" if mode == "mensual" else "Cierre del periodo",
             "y_label": "Variación (%)", "title": "Variación mensual" if mode == "mensual" else "Crecimiento del periodo"}
+
+
+def balance_evolution(results, products, months, kind):
+    """Combina cortes compatibles que el Hub eligió y conserva su procedencia por celda."""
+    from .charts import balance_rows, balance_chart, signature
+
+    if any(result["status"] != "ok" or result["plan"]["conjunto"] != "saldos"
+           or result["plan"]["metrica"] != "total" for result in results):
+        raise ValueError("Selecciona saldos totales completos y verificados.")
+    if len({signature(result, balances=True, period=False) for result in results}) != 1:
+        raise ValueError("Selecciona saldos con la misma métrica, unidad, fuente, filtros y alcance.")
+
+    cuts = [f"{value // 100}-{value % 100:02d}" for value in months]
+    covered = set()
+    blocks = []
+    sources = []
+    for result in results:
+        rows = balance_rows(result)
+        if rows is None:
+            raise ValueError("El saldo necesita un mes de corte y un producto identificables.")
+        block = []
+        for row, raw in zip(rows, result["rows"], strict=True):
+            key = row["producto"], row["mes"]
+            if (key[0] not in products or key[1] not in cuts or row["valor"] is None
+                    or not raw.get("filas") or raw.get("observados") != raw["filas"]):
+                continue
+            if key in covered:
+                raise ValueError("Los resultados se superponen. Elige un solo origen para cada producto y corte.")
+            covered.add(key)
+            block.append(row)
+        if block:
+            plan = {**result["plan"], "desde": cuts[0], "hasta": cuts[-1], "periodos": months}
+            sources.append({**result, "plan": plan})
+            blocks.append(block)
+
+    missing = {product: [cut for cut in cuts if (product, cut) not in covered] for product in products}
+    missing = {product: gaps for product, gaps in missing.items() if gaps}
+    endpoints_missing = any(cut in {cuts[0], cuts[-1]} for gaps in missing.values() for cut in gaps)
+    if endpoints_missing:
+        return None, None, missing
+
+    base = balance_chart(sources, blocks, kind)
+    base["title"] = "Evolución mensual de saldos"
+    rates = rates_from_balance(base, "periodo", include_calculation=True)
+    return rates, base if not missing else None, missing
 
 
 def rate_chart(report, kind):
