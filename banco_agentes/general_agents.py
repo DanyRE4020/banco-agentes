@@ -22,7 +22,8 @@ from .knowledge import format_documents, search_documents
 from .plans import execute_plan
 from .semantics import BALANCE_OPENING_RULE, BALANCE_OPENING_SOURCE, DATASETS, describe_dataset
 from .variation import VariationRequest, rate_chart, variation_report
-from .client_access import DEFAULT_PURCHASE_PERIOD, is_purchase_plan, is_purchase_total, purchase_plan, query_accounts
+from .client_access import (DEFAULT_PURCHASE_PERIOD, deposit_result_from_inventory, is_purchase_total, purchase_plan,
+                            query_accounts, requested_deposit_chart, verified_purchase_periods)
 
 PROMPTS = Path(__file__).with_name("prompts")
 EVIDENCE = ContextVar("spoke_evidence")
@@ -143,19 +144,57 @@ class Turn:
                         self.trace.record("plan_reused_in_turn", "data_analytics")
                         return previous
         result = execute_plan(plan, quality=quality)
-        agent = "data_quality" if quality else "data_analytics"
+        self.register_result(result, "data_quality" if quality else "data_analytics", plan["alcance"])
+        self.cache[cache_key] = result
+        return result
+
+    def register_result(self, result, agent, scope):
         if "rows" in result:
-            result["id"] = f"R{self.next_result}"
-            result["agent"] = agent
-            result["scope"] = plan["alcance"]
-            rows = balance_rows(result) if not quality else None
+            result.update(id=f"R{self.next_result}", agent=agent, scope=scope)
+            rows = balance_rows(result) if agent == "data_analytics" else None
             if rows is not None:
                 result["series_rows"] = rows
             self.next_result += 1
         self.results.append(result)
-        self.cache[cache_key] = result
         self.trace.records.append({"event": "validated_plan", "agent": agent, **result})
-        return result
+
+    def reuse_client_followup(self, question, grouping, period):
+        if grouping and period:
+            result = self.execute(purchase_plan(period, grouping))
+            self.present_client_followup(result, chart=grouping == "trimestre")
+            return ""
+        if not requested_deposit_chart(question):
+            return None
+        inventory = next((item for item in reversed(self.memory.get("results", []))
+                          if item["status"] == "ok" and item["agent"] == "data_analytics"
+                          and item["scope"] == "propio" and item["table"] == "cliente.saldos"
+                          and item["plan"]["metrica"] == "cuentas_propias"), None)
+        if inventory is None:
+            return None
+        denial = authorize("own_analysis")
+        if denial:
+            return denial["message"]
+        result = deposit_result_from_inventory(inventory)
+        if result is None:
+            return "No hay saldos a favor verificados de CHEQUES y AHORRO al mismo corte."
+        self.register_result(result, "data_analytics", "propio")
+        self.trace.records.append({"event": "inventory_projection", "agent": "data_analytics",
+                                   "result_id": result["id"], "base_result_id": inventory["id"],
+                                   "products": ["CHEQUES", "AHORRO"], "sql_executed": False})
+        self.present_client_followup(result, chart=True)
+        return ""
+
+    def present_client_followup(self, result, *, chart):
+        from .response_layout import PresentationChoice
+
+        ids = [result["id"]] if "id" in result else []
+        self.presentation_choice = PresentationChoice(
+            formato="grafica" if chart else "tabla", resultados=ids, tipo_grafica="barras" if chart else "auto")
+        if chart and ids:
+            self.trace.record("tool_started", "orquestador", "preparar_grafica")
+            self.direct_graph(ids, "barras")
+            self.trace.records.append({"event": "tool_completed", "agent": "data_graph", "tool": "preparar_grafica",
+                                       "invoked_by": "orquestador", "execution": "direct_tool"})
 
     def rememberable(self):
         return [r for r in self.results if r["status"] == "ok" and r.get("agent") == "data_analytics"]
@@ -164,6 +203,28 @@ class Turn:
         return [r for r in self.results if r.get("agent") == "data_analytics" and r["plan"]["metrica"] != "cuentas_propias" and (
             r["status"] == "ok" or (r["status"] == "partial" and r.get("series_rows"))
             or (r["status"] == "insufficient" and r.get("series_rows") == [] and r["plan"]["producto"]))]
+
+    def direct_graph(self, resultados, tipo):
+        self.trace.records.append({"event": "graph_requested", "agent": "data_graph", "result_ids": resultados, "type": tipo})
+        known = {r["id"]: r for r in self.graph_results()}
+        if (not isinstance(resultados, list) or not resultados or len(resultados) > 16
+                or any(not isinstance(key, str) or not re.fullmatch(r"R[1-9][0-9]{0,5}", key)
+                       for key in resultados)
+                or len(set(resultados)) != len(resultados)
+                or any(key not in known for key in resultados)):
+            message = "Usa IDs distintos de resultados verificados de Analytics en este turno."
+            self.chart_issues.append(message)
+            return {"status": "invalid_chart", "message": message}
+        self.trace.records.append({"event": "graph_selection", "agent": "orquestador", "result_ids": resultados})
+        candidates = [known[key] for key in resultados]
+        for item in candidates:
+            denial = authorize("own_analysis" if item["scope"] == "propio" else "aggregate_balance")
+            if denial:
+                return denial
+        self.trace.records.append({"event": "agent_started", "agent": "data_graph", "execution": "direct_tool"})
+        self.trace.records.append({"event": "graph_input", "agent": "data_graph", "result_ids": resultados,
+                              "results": [compact_result(item) for item in candidates]})
+        return self.prepare_chart(candidates, tipo)
 
     def prepare_chart(self, candidates, kind, *, rates=None):
         for result in candidates:
@@ -558,11 +619,7 @@ def build_general_agents(turn, model_factory=None):
     def mis_cuentas() -> dict:
         """Muestra todas las cuentas propias, con saldo a favor y deuda separados. No recibe identidad."""
         result = query_accounts()
-        if "rows" in result:
-            result.update(agent="data_analytics", scope="propio", id=f"R{turn.next_result}")
-            turn.next_result += 1
-        turn.results.append(result)
-        trace.records.append({"event": "validated_plan", "agent": "data_analytics", **result})
+        turn.register_result(result, "data_analytics", "propio")
         return provide(result)
 
     def mis_gastos_por_mes(periodo: str = "", agrupar: Literal["mes", "trimestre", "anio"] = "mes") -> dict:
@@ -575,9 +632,7 @@ def build_general_agents(turn, model_factory=None):
         if not isinstance(periodo, str) or agrupar not in ("mes", "trimestre", "anio"):
             return provide({"status": "invalid_plan", "message": "Indica un período y una agrupación de compras válidos."})
         if not periodo:
-            last_ids = set(turn.memory.get("last_ids", []))
-            scopes = {(r["plan"]["desde"], r["plan"]["hasta"]) for r in turn.memory.get("results", [])
-                      if r["id"] in last_ids and r["status"] == "ok" and is_purchase_plan(r["plan"])}
+            scopes = verified_purchase_periods(turn.memory)
             if len(scopes) > 1:
                 return provide({"status": "clarify", "message": "¿Qué período de compras quieres agrupar?"})
             periodo = "/".join(scopes.pop()) if scopes else DEFAULT_PURCHASE_PERIOD
@@ -634,26 +689,7 @@ def build_general_agents(turn, model_factory=None):
             resultados: Todos los IDs seleccionados por el hub. No acepta valores ni IDs históricos.
             tipo: auto, barras, linea, histograma o dispersion. Saldos mensuales compatibles admiten varias series.
         """
-        trace.records.append({"event": "graph_requested", "agent": "data_graph", "result_ids": resultados, "type": tipo})
-        known = {r["id"]: r for r in turn.graph_results()}
-        if (not isinstance(resultados, list) or not resultados or len(resultados) > 16
-                or any(not isinstance(key, str) or not re.fullmatch(r"R[1-9][0-9]{0,5}", key)
-                       for key in resultados)
-                or len(set(resultados)) != len(resultados)
-                or any(key not in known for key in resultados)):
-            message = "Usa IDs distintos de resultados verificados de Analytics en este turno."
-            turn.chart_issues.append(message)
-            return {"status": "invalid_chart", "message": message}
-        trace.records.append({"event": "graph_selection", "agent": "orquestador", "result_ids": resultados})
-        candidates = [known[key] for key in resultados]
-        for item in candidates:
-            denial = authorize("own_analysis" if item["scope"] == "propio" else "aggregate_balance")
-            if denial:
-                return denial
-        trace.records.append({"event": "agent_started", "agent": "data_graph", "execution": "direct_tool"})
-        trace.records.append({"event": "graph_input", "agent": "data_graph", "result_ids": resultados,
-                              "results": [compact_result(item) for item in candidates]})
-        return turn.prepare_chart(candidates, tipo)
+        return turn.direct_graph(resultados, tipo)
 
     def explicar_politica_sesion() -> dict:
         """Explica permisos o una denegación efectiva a partir de la sesión autenticada."""

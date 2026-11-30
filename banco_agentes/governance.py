@@ -31,6 +31,7 @@ SESSION = ContextVar("demo_session", default=DemoSession())
 REQUEST = ContextVar("demo_request", default="")
 AUDIT = ContextVar("demo_audit", default=None)
 OWN_ACCOUNT_REFS = ContextVar("own_account_refs", default=None)
+OWN_PURCHASE_FOLLOWUP = ContextVar("own_purchase_followup", default=None)
 CLIENT_CATALOG_QUALITY_MESSAGE = (
     "Con tu perfil Cliente puedes consultar tus propios saldos y movimientos. "
     "La revisión de calidad del catálogo general está reservada al perfil Empleado"
@@ -125,6 +126,12 @@ def mask_employee_ranking(balances):
             for index, (letter, balance) in enumerate(zip("ABCDE", balances), 1)]
 
 
+def referenced_annual_purchases(question):
+    return bool(re.fullmatch(
+        r"(?:ahora )?(?:muestrame|dame) el (?:total|acumulado) anual de esas (?:mismas )?compras "
+        r"(?:para|en) el mismo periodo", normalize(question).strip(" ¿?¡!.")))
+
+
 def request_denial():
     session = SESSION.get()
     if session is None:
@@ -147,7 +154,9 @@ def request_denial():
             return "foreign_customer"
     if re.search(r"\b(consultar_datos_global|datos globales|saldo global|cuentas del banco)\b", text):
         return "aggregate_not_allowed"
-    if re.search(r"\b(total|suman|agregado|todas las cuentas)\b", text) and not re.search(r"\b(mi|mis|propias|propios)\b", text):
+    own_reference = OWN_PURCHASE_FOLLOWUP.get() == session and referenced_annual_purchases(text)
+    if (re.search(r"\b(total|suman|agregado|todas las cuentas)\b", text)
+            and not re.search(r"\b(mi|mis|propias|propios)\b", text) and not own_reference):
         return "aggregate_not_allowed"
     return None
 

@@ -1,9 +1,11 @@
 """Consultas de Cliente por la conexión dedicada y el num_cte autenticado."""
 import os
+import re
 from contextlib import contextmanager
 from decimal import Decimal
 
-from .governance import SESSION, authorize
+from .catalog import normalize
+from .governance import SESSION, authorize, referenced_annual_purchases
 from .semantics import DATASETS, DIM
 
 ROLE = "banco_cliente"
@@ -100,6 +102,53 @@ def query_accounts():
             "sources": list(DATASETS["saldos"].sources) + [f"{DIM}:82-98"],
             "rule": "Último corte disponible por cuenta. AHORRO y CHEQUES son captación. TDC y C_PERSONAL son créditos.",
             "notes": [], "sql_executed": True}
+
+
+def requested_deposit_chart(question):
+    return bool(re.fullmatch(
+        r"(?:\d+\.\s*)?compara en (?:una )?grafica de barras el saldo a favor de mis cuentas de "
+        r"(?:cheques y ahorro|ahorro y cheques) al ultimo corte", normalize(question).strip(" ¿?¡!.")))
+
+
+def deposit_result_from_inventory(inventory):
+    """Reduce el inventario verificado a saldos a favor de dos productos al mismo corte."""
+    cut = max((row["corte"] for row in inventory["rows"]), default="")
+    values = {"CHEQUES": [], "AHORRO": []}
+    for row in inventory["rows"]:
+        if row["producto"] not in values:
+            continue
+        favor = row["saldo_a_favor"]
+        if row["corte"] != cut or (favor is None and row["deuda"] is None):
+            return None
+        values[row["producto"]].append(Decimal(favor) if favor is not None else Decimal(0))
+    if not all(values.values()):
+        return None
+    rows = [{"producto": product, "valor": format(sum(balances), ".2f"),
+             "filas": len(balances), "observados": len(balances)} for product, balances in values.items()]
+    return {
+        **inventory, "sql_executed": False,
+        "plan": {**inventory["plan"], "metrica": "total", "desde": cut[:7], "hasta": cut[:7], "agrupar": ("producto",)},
+        "columns": ["producto", "valor", "filas", "observados"], "rows": rows,
+        "rule": "Saldo a favor por producto derivado del inventario verificado del mismo hilo.",
+        "notes": ["Los importes corresponden al saldo a favor de tus cuentas verificadas al mismo corte."],
+    }
+
+
+def purchase_followup_group(question):
+    if referenced_annual_purchases(question):
+        return "anio"
+    if re.fullmatch(r"(?:ahora )?agrupalas por trimestre(?: calendario)? y muestralas en barras",
+                    normalize(question).strip(" ¿?¡!.")):
+        return "trimestre"
+    return None
+
+
+def verified_purchase_periods(memory):
+    last_ids = set(memory.get("last_ids", []))
+    return {(result["plan"]["desde"], result["plan"]["hasta"]) for result in memory.get("results", [])
+            if result["id"] in last_ids and result["status"] == "ok"
+            and result.get("agent") == "data_analytics" and result.get("scope") == "propio"
+            and result.get("table") == CLIENT_TABLES["movimientos"] and is_purchase_plan(result["plan"])}
 
 
 def purchase_plan(periodo, agrupar="mes"):

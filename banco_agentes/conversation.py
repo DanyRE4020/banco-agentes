@@ -16,8 +16,8 @@ from .governance import (AUDIT, CLIENT_CATALOG_QUALITY_MESSAGE, REQUEST, SESSION
                          authorize_technical_catalog, catalog_quality_requested, customer_completeness_rule,
                          foreign_client_alias_requested, format_governance, request_denial, review_policy,
                          technical_catalog_requested)
-from .governance import OWN_ACCOUNT_REFS, employee_individual_request, requested_accounts
-from .client_access import own_account_numbers
+from .governance import OWN_ACCOUNT_REFS, OWN_PURCHASE_FOLLOWUP, employee_individual_request, requested_accounts
+from .client_access import own_account_numbers, purchase_followup_group, verified_purchase_periods
 from .employee_flow import employee_turn
 from .runtime import Trace
 from .response_layout import decode_final, make_layout
@@ -75,6 +75,7 @@ def render_turn(turn, answer):
     sections = []
     verified = presentation_results(turn)
     layout = make_layout(turn, verified, REQUEST.get())
+    graph_failed = bool(turn.chart_issues) and not layout["charts"]
     definitions = getattr(turn, "field_definitions", {})
     if not verified and SESSION.get().profile == "Analista" and requests_quarter(REQUEST.get()):
         issue = next((result["message"] for result in turn.results if result["status"] == "invalid_plan"), None)
@@ -98,8 +99,10 @@ def render_turn(turn, answer):
             sections.append(documentation_body(answer))
         else:
             sections.extend(documentation_body(text) for text in dict.fromkeys(turn.documentation))
-    elif not verified and not definitions and not turn.policy and answer.strip():
+    elif not verified and not definitions and not turn.policy and not graph_failed and answer.strip():
         sections.insert(0, documentation_body(answer))
+    if graph_failed and not verified:
+        sections.append("No se generó la gráfica solicitada.")
     sections.extend(turn.chart_issues)
     if not sections:
         # Las respuestas de aclaración y de interpretación documental las formula el hub.
@@ -430,6 +433,7 @@ class Conversation:
         trace = Trace(emit)
         tokens = SESSION.set(self.identity), REQUEST.set(question), AUDIT.set(trace)
         accounts_token = OWN_ACCOUNT_REFS.set(None)
+        purchase_token = OWN_PURCHASE_FOLLOWUP.set(None)
         start = time.perf_counter()
         runner = None
         session = None
@@ -478,8 +482,15 @@ class Conversation:
                         self.remember_report(ranking_snapshot(employee, plan))
                 return {"question": question, **employee, "trace": trace.records,
                         "total_seconds": time.perf_counter() - start}
+            memory = self.verified_memory(session)
+            grouping = purchase_followup_group(question) if self.identity.profile == "Cliente" else None
+            periods = verified_purchase_periods(memory) if grouping else set()
+            period = "/".join(next(iter(periods))) if len(periods) == 1 else None
+            if grouping == "anio" and period:
+                OWN_PURCHASE_FOLLOWUP.set(self.identity)
             denied = request_denial()
-            memory = {} if denied else self.verified_memory(session)
+            if denied:
+                memory = {}
             trace.records.append({"event": "conversation_session", "session_id": self.id,
                                   "reused": reused, "memory_results": len(memory.get("results", []))})
             if denied:
@@ -510,7 +521,10 @@ class Conversation:
                                           "tool": "consultar_politica_calidad", "rule": "DQ-01", "citation": citation})
                 revision = ""
             if revision is None and not denied:
-                revision = await asyncio.to_thread(turn.revise_balance_chart, question)
+                if self.identity.profile == "Cliente":
+                    revision = await asyncio.to_thread(turn.reuse_client_followup, question, grouping, period)
+                if revision is None:
+                    revision = await asyncio.to_thread(turn.revise_balance_chart, question)
             if revision is None:
                 recovered = False
                 runner = Runner(app_name=APP_NAME, agent=build_general_agents(turn, self.model_factory),
@@ -577,6 +591,7 @@ class Conversation:
                 REQUEST.reset(tokens[1])
                 AUDIT.reset(tokens[2])
                 OWN_ACCOUNT_REFS.reset(accounts_token)
+                OWN_PURCHASE_FOLLOWUP.reset(purchase_token)
 
     async def _save(self, session, memory, turn, question, answer):
         current = turn.rememberable()
