@@ -287,6 +287,9 @@ def make_layout(turn, results, question):
         mode = requested_format or ("grafica" if charts else "tabla")
     elif variation and requested_format not in {"tabla", "frase", "prosa"}:
         mode = "grafica" if variation.plot else "prosa"
+    elif not requested_format and len(results) == 1 and results[0]["plan"].get("productos"):
+        mode = "tabla"
+        objective = intent(question, PresentationChoice())
     requested=mode
     if mode=="auto":
         mode="grafica" if charts else "tabla" if sum(len(r["rows"]) for r in results)>1 else "frase" if results else "prosa"

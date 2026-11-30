@@ -72,8 +72,10 @@ class EmpModel(WorkflowModel):
             part = self.final("frase", ["R1"])
         elif reply.name == "consultar_saldos_por_corte":
             rid = reply.response["id"]
-            part = self.final("tabla", [rid]) if question == CUTS else self.call(
+            part = self.call("preparar_grafica", resultados=[rid], tipo="barras") if question == CUTS else self.call(
                 "analizar_evolucion_saldos", resultados=["R2", rid], **args)
+        elif question == CUTS:
+            part = self.final("grafica", reply.response["result_ids"], "barras")
         elif question == FOREIGN:
             assert reply.response["reason"] == "result_unavailable"
             part = self.final("prosa", [])
@@ -200,6 +202,7 @@ class EmpChatTests(unittest.TestCase):
                 self.assertIn("5,000", self.ask(self.author, cid, COUNT)["answer"])
                 endpoints = self.ask(self.author, cid, CUTS)
                 self.assertEqual(len(endpoints["tables"][0]["rows"]), 6)
+                self.assertEqual(endpoints["charts"], [])
                 self.assertIn("en los cierres de enero de 2026 y junio de 2026", endpoints["answer"])
                 self.assertNotIn("mayor", endpoints["answer"])
                 response = self.ask(self.author, cid, question)
