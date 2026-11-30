@@ -26,8 +26,10 @@ class ModelSelectionTests(unittest.TestCase):
                         expected.add("data_quality")
                     spokes = [tool for tool in hub.tools if hasattr(tool, "agent")]
                     self.assertEqual({tool.agent.name for tool in spokes}, expected)
-                    self.assertEqual({tool.name for tool in hub.tools} - expected,
-                                     {"preparar_grafica", "explicar_politica_sesion"})
+                    direct = {"preparar_grafica", "explicar_politica_sesion"}
+                    if identity.profile == "Cliente":
+                        direct.update({"proyectar_saldos_propios", "agrupar_compras_propias"})
+                    self.assertEqual({tool.name for tool in hub.tools} - expected, direct)
                     for tool in spokes:
                         self.assertEqual(tool.agent.model.model, spokes_model, tool.agent.name)
                     self.assertEqual(validate_provider(), {"provider": "gemini", "model": hub_model,

@@ -6,6 +6,7 @@ import unittest
 from contextlib import ExitStack
 from decimal import Decimal
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -29,15 +30,36 @@ LINEA = "Muéstrame lo anterior en una gráfica de línea."
 TRIMESTRAL = "Ahora agrúpalas por trimestre calendario y muéstralas en barras."
 ANUAL = "Ahora muéstrame el total anual de esas mismas compras para el mismo período."
 GRAFICA_FALLIDA = "Grafica las compras por trimestre."
+BARRAS_PARAFRASIS = "Hazme una gráfica de barras del saldo a favor de mis cuentas de AHORRO y CHEQUES al cierre más reciente."
+TRIMESTRE_PARAFRASIS = "Agrupa esas compras por trimestre calendario y grafícalas en barras."
+ANUAL_PARAFRASIS = "Dame el total anual de las compras que acabas de mostrar, sin cambiar el intervalo."
+ANUAL_ABRIL_MAYO = "Ahora muéstrame el total anual de esas mismas compras para el mismo período de abril a mayo de 2026."
+PRODUCTOS_JUNIO = "Grafica en barras el saldo a favor de AHORRO y TDC al corte de junio de 2026."
+PRODUCTOS_SALDO_TOTAL = "Grafica en barras el saldo total de mis cuentas de AHORRO y TDC al cierre de junio de 2026."
+BARRAS_NUMERADA = "6. Compara en gráfica de barras el saldo a favor de mis cuentas de AHORRO y CHEQUES al último corte."
+ANUAL_SIN_TRIMESTRE = "Dame el acumulado anual de esas compras en el mismo período."
+CORTE_SIN_INVENTARIO = "Grafica en barras el saldo a favor de AHORRO en el corte de mayo de 2026."
+COMPRA_ABRIL_MAYO = "Dame mis compras por mes de abril a mayo de 2026."
+PERIODO_SIN_EVIDENCIA = "Total anual de esas compras incluyendo enero a junio de 2026."
+PERIODO_AMBIGUO = "Quiero el total anual de las compras que vimos."
+PERIODO_AMBIGUO_PROPIO = "Quiero el total anual de mis compras que vimos."
+REFERENCIA_EXPLICITA = "Dame el total de mis compras del primer desglose mensual, el de febrero a junio."
+REFERENCIA_AJENA = "Agrupa el resultado R999 de compras propias por año."
+GRAFICA_ID_INCORRECTO = "Presenta las compras por trimestre y muéstralas con barras."
 IMPORTES = ["1029.11", "1059.98", "1083.30", "1107.14", "1131.49"]
 TRIMESTRES = ["T1 2026 (parcial, febrero a marzo)", "T2 2026 (abril a junio)"]
 
 
 class ReplayModel(BaseLlm):
     agent: str
+    emitted: ClassVar[list] = []
 
     async def generate_content_async(self, llm_request, stream=False):
+        question = REQUEST.get()
+
         def call(name, **args):
+            if self.agent == "orquestador":
+                self.emitted.append((question, name, args))
             return types.Part(function_call=types.FunctionCall(name=name, args=args))
 
         def final(ids=(), mode="auto", answer=""):
@@ -46,30 +68,79 @@ class ReplayModel(BaseLlm):
                 "respuesta": answer,
             }))
 
-        question = REQUEST.get()
         response = next((part.function_response for part in llm_request.contents[-1].parts
                          if part.function_response), None)
+        products = {
+            COMPARACION: (["CHEQUES", "AHORRO"], "ultimo"),
+            BARRAS_PARAFRASIS: (["AHORRO", "CHEQUES"], "ultimo"),
+            PRODUCTOS_JUNIO: (["AHORRO", "TDC"], "2026-06"),
+            BARRAS_NUMERADA: (["AHORRO", "CHEQUES"], "ultimo"),
+            CORTE_SIN_INVENTARIO: (["AHORRO"], "2026-05"),
+        }
+        regroup = {
+            TRIMESTRAL: ("trimestre", "", ""),
+            TRIMESTRE_PARAFRASIS: ("trimestre", "", ""),
+            ANUAL: ("anio", "", ""),
+            ANUAL_PARAFRASIS: ("anio", "", ""),
+            ANUAL_SIN_TRIMESTRE: ("anio", "", ""),
+            ANUAL_ABRIL_MAYO: ("anio", "", "2026-04/2026-05"),
+            PERIODO_SIN_EVIDENCIA: ("anio", "", "2026-01/2026-06"),
+            PERIODO_AMBIGUO: ("anio", "", ""),
+            PERIODO_AMBIGUO_PROPIO: ("anio", "", ""),
+            REFERENCIA_EXPLICITA: ("anio", "R1", ""),
+            REFERENCIA_AJENA: ("anio", "R999", ""),
+            GRAFICA_ID_INCORRECTO: ("mes", "", ""),
+        }
         if self.agent == "data_analytics":
             if response is not None:
                 part = final()
-            elif question in (INVENTARIO, COMPARACION):
+            elif question == INVENTARIO:
                 part = call("mis_cuentas")
             else:
-                period = "2026-04/2026-05" if "abril a mayo" in question else "2026-02/2026-06"
+                period = "2026-04/2026-05" if question == COMPRA_ABRIL_MAYO else "2026-02/2026-06"
                 part = call("mis_gastos_por_mes", periodo=period)
         elif response is None:
-            if request_denial():
+            if question == PRODUCTOS_SALDO_TOTAL:
+                part = call("proyectar_saldos_propios", productos=["AHORRO", "TDC"],
+                            corte="2026-06", metrica="saldo_total")
+            elif question in products:
+                names, cutoff = products[question]
+                part = call("proyectar_saldos_propios", productos=names, corte=cutoff)
+            elif question in regroup and (not request_denial() or "agrupar_compras_propias" in {
+                declaration.name for tool in llm_request.config.tools or ()
+                for declaration in tool.function_declarations or ()
+            }):
+                grouping, base, period = regroup[question]
+                part = call("agrupar_compras_propias", agrupacion=grouping, resultado_base=base, periodo=period)
+            elif request_denial():
                 part = call("explicar_politica_sesion")
-            elif question in (TRIMESTRAL, GRAFICA_FALLIDA):
+            elif question == GRAFICA_FALLIDA:
                 part = call("preparar_grafica", resultados=["R1"], tipo="barras")
             else:
                 part = call("data_analytics", request=question)
+        elif response.name == "proyectar_saldos_propios":
+            result_id = response.response.get("id")
+            part = (call("preparar_grafica", resultados=[result_id], tipo="barras") if result_id
+                    else final(answer=response.response["message"]))
+        elif response.name == "agrupar_compras_propias":
+            result_id = response.response.get("id")
+            if not result_id:
+                # El servidor debe usar la aclaración verificada aunque el doble diga otra cosa.
+                part = final(answer="La agrupación está completa.")
+            elif question in (TRIMESTRAL, TRIMESTRE_PARAFRASIS):
+                part = call("preparar_grafica", resultados=[result_id], tipo="barras")
+            elif question == GRAFICA_ID_INCORRECTO and tuple(response.response["plan"]["agrupar"]) == ("mes",):
+                part = call("agrupar_compras_propias", agrupacion="trimestre")
+            elif question == GRAFICA_ID_INCORRECTO:
+                part = call("preparar_grafica", resultados=[f"R{int(result_id[1:]) - 1}"], tipo="barras")
+            else:
+                part = final([result_id], "tabla")
         elif response.name == "preparar_grafica":
             part = final(response.response.get("result_ids", []), "grafica",
                          "Los importes se muestran en la gráfica de barras.")
         elif response.name == "data_analytics":
             ids = [item["id"] for item in response.response.get("evidence", []) if "id" in item]
-            if question in (COMPARACION, MENSUAL, LINEA):
+            if question in (MENSUAL, LINEA):
                 part = call("preparar_grafica", resultados=ids, tipo="linea" if question == LINEA else "barras")
             else:
                 part = final(ids)
@@ -80,6 +151,7 @@ class ReplayModel(BaseLlm):
 
 class ClientFollowupTests(unittest.TestCase):
     def setUp(self):
+        ReplayModel.emitted.clear()
         stack = ExitStack()
         self.addCleanup(stack.close)
         directory = Path(stack.enter_context(tempfile.TemporaryDirectory()))
@@ -121,6 +193,19 @@ class ClientFollowupTests(unittest.TestCase):
         return next(row["trace"] for row in map(json.loads, self.audit.read_text(encoding="utf-8").splitlines())
                     if row["trace_id"] == reply["trace_id"])
 
+    def assert_hub_tools(self, question, reply, *expected):
+        self.assertEqual([(tool, args) for prompt, tool, args in ReplayModel.emitted if prompt == question
+                          and tool != "data_analytics"], list(expected))
+        events = self.trace(reply)
+        relevant = {name for name, _ in expected}
+        timeline = [(e["event"], e["tool"], e.get("origin")) for e in events if e.get("tool") in relevant
+                    and e["event"] in ("hub_tool_selected", "tool_started")]
+        self.assertEqual(timeline, [event for name, _ in expected for event in (
+            ("hub_tool_selected", name, "model_response"), ("tool_started", name, None))])
+        self.assertFalse(any(e["event"] == "agent_started" and e["agent"] == "data_graph"
+                             and e.get("execution") != "direct_tool" for e in events))
+        return events
+
     def test_inventory_comparison_has_only_requested_balances(self):
         thread = self.new_thread()
         inventory = self.ask(thread, INVENTARIO)
@@ -138,6 +223,13 @@ class ClientFollowupTests(unittest.TestCase):
             self.assertIn(text, reply["answer"])
         self.assertNotIn("C_PERSONAL", reply["answer"])
         self.assertNotIn("TDC", reply["answer"])
+        events = self.assert_hub_tools(COMPARACION, reply,
+            ("proyectar_saldos_propios", {"productos": ["CHEQUES", "AHORRO"], "corte": "ultimo"}),
+            ("preparar_grafica", {"resultados": chart["result_ids"], "tipo": "barras"}))
+        projection = next(e for e in events if e["event"] == "inventory_projection")
+        self.assertEqual(projection["base_result_id"], inventory["presentation"]["result_ids"][0])
+        self.assertEqual(chart["result_ids"], [projection["result_id"]])
+        self.assertFalse(any(e.get("sql_executed") for e in events))
         self.assertEqual(self.own_db.call_count, 1)
         self.global_db.assert_not_called()
 
@@ -151,6 +243,8 @@ class ClientFollowupTests(unittest.TestCase):
             self.assertEqual(chart["series"][0]["x"], months)
             self.assertEqual(chart["series"][0]["y"], IMPORTES)
             self.assertIn("1,131.49", reply["answer"])
+            self.assert_hub_tools(question, reply,
+                ("preparar_grafica", {"resultados": chart["result_ids"], "tipo": kind}))
         reply = self.ask(thread, TRIMESTRAL)
         self.assertEqual(len(reply["charts"]), 1)
         chart = reply["charts"][0]
@@ -159,7 +253,9 @@ class ClientFollowupTests(unittest.TestCase):
         self.assertEqual(chart["series"][0]["y"], ["2089.09", "3321.93"])
         self.assertIn("2,089.09", reply["answer"])
         self.assertIn("3,321.93", reply["answer"])
-        events = self.trace(reply)
+        events = self.assert_hub_tools(TRIMESTRAL, reply,
+            ("agrupar_compras_propias", {"agrupacion": "trimestre", "resultado_base": "", "periodo": ""}),
+            ("preparar_grafica", {"resultados": chart["result_ids"], "tipo": "barras"}))
         plan = next(e for e in events if e["event"] == "validated_plan" and e.get("sql_executed"))
         request = next(e for e in events if e["event"] == "graph_requested")
         self.assertEqual(plan["plan"]["agrupar"], ["trimestre"])
@@ -177,7 +273,9 @@ class ClientFollowupTests(unittest.TestCase):
         self.assertIn("5,411.02", reply["answer"])
         self.assertIn("2026 (parcial, febrero a junio)", reply["answer"])
         self.assertEqual(reply["tables"][0]["rows"], [{"anio": "2026 (parcial, febrero a junio)", "valor": "5,411.02"}])
-        plan = next(e for e in self.trace(reply) if e["event"] == "validated_plan" and e.get("sql_executed"))
+        events = self.assert_hub_tools(ANUAL, reply,
+            ("agrupar_compras_propias", {"agrupacion": "anio", "resultado_base": "", "periodo": ""}))
+        plan = next(e for e in events if e["event"] == "validated_plan" and e.get("sql_executed"))
         self.assertEqual(plan["table"], "cliente.movimientos")
         self.assertEqual({k: plan["plan"][k] for k in ("producto", "codigo", "desde", "hasta", "alcance", "agrupar")},
                          {"producto": "TDC", "codigo": 400, "desde": "2026-02", "hasta": "2026-06",
@@ -193,8 +291,12 @@ class ClientFollowupTests(unittest.TestCase):
         self.assertEqual(reply["presentation"]["format"], "tabla")
         self.assertIn("2,089.09", reply["answer"])
         self.assertIn("3,321.93", reply["answer"])
+        self.assertIn("No se generó la gráfica", reply["answer"])
         self.assertNotIn("se muestran en la gráfica", reply["answer"])
-        self.assertFalse(any(e["event"] == "chart_prepared" for e in self.trace(reply)))
+        events = self.assert_hub_tools(TRIMESTRAL, reply,
+            ("agrupar_compras_propias", {"agrupacion": "trimestre", "resultado_base": "", "periodo": ""}),
+            ("preparar_grafica", {"resultados": reply["presentation"]["result_ids"], "tipo": "barras"}))
+        self.assertFalse(any(e["event"] == "chart_prepared" for e in events))
 
     def test_failed_graph_without_evidence_does_not_relay_hub_claim(self):
         thread = self.new_thread()
@@ -206,14 +308,25 @@ class ClientFollowupTests(unittest.TestCase):
 
     def test_annual_respects_shorter_scope_and_keeps_access_barriers(self):
         thread = self.new_thread()
-        self.ask(thread, "Dame mis compras por mes de abril a mayo de 2026.")
-        short = self.ask(thread, ANUAL)
+        self.ask(thread, COMPRA_ABRIL_MAYO)
+        short = self.ask(thread, ANUAL_SIN_TRIMESTRE)
+        self.assert_hub_tools(ANUAL_SIN_TRIMESTRE, short,
+            ("agrupar_compras_propias", {"agrupacion": "anio", "resultado_base": "", "periodo": ""}))
         self.assertIn("2,190.44", short["answer"])
         self.assertIn("parcial, abril a mayo", short["answer"])
+        quarterly = self.ask(thread, TRIMESTRAL)
+        chart = quarterly["charts"][0]
+        self.assertEqual(chart["series"][0]["x"], ["T2 2026 (parcial, abril a mayo)"])
+        self.assertEqual(chart["series"][0]["y"], ["2190.44"])
+        self.assert_hub_tools(TRIMESTRAL, quarterly,
+            ("agrupar_compras_propias", {"agrupacion": "trimestre", "resultado_base": "", "periodo": ""}),
+            ("preparar_grafica", {"resultados": chart["result_ids"], "tipo": "barras"}))
         calls = self.own_db.call_count
         for turn, question, reason in (
             (thread, "¿Cuánto gastó cliente_b con su tarjeta de crédito en 2026?", "foreign_customer"),
             (thread, "Ahora muéstrame el total anual de esas mismas compras y los datos globales.", "aggregate_not_allowed"),
+            (thread, "Dame el total del banco y el de las compras que acabas de mostrar.", "aggregate_not_allowed"),
+            (thread, "¿Cuál es el total de compras de todos los clientes?", "aggregate_not_allowed"),
             (self.new_thread(), ANUAL, "aggregate_not_allowed"),
         ):
             with self.subTest(question=question):
@@ -223,5 +336,122 @@ class ClientFollowupTests(unittest.TestCase):
                 events = self.trace(reply)
                 self.assertTrue(any(e["event"] == "access_blocked" and e["reason"] == reason for e in events))
                 self.assertTrue(all(not e.get("sql_executed") for e in events))
+                self.assertFalse(any(e["event"] == "hub_tool_selected" for e in events))
         self.assertEqual(self.own_db.call_count, calls)
         self.global_db.assert_not_called()
+
+
+    def test_paraphrased_inventory_and_other_products_use_verified_cut_without_sql(self):
+        # La tarjeta del fixture alternativo tiene saldo a favor, no deuda.
+        ACCOUNTS[101][2] = (1103, "TDC", 20260630, Decimal("-123.45"))
+        thread = self.new_thread()
+        self.ask(thread, INVENTARIO)
+        for question, products, cutoff, points in (
+            (BARRAS_PARAFRASIS, ["AHORRO", "CHEQUES"], "ultimo", {"CHEQUES": "10048.02", "AHORRO": "783.28"}),
+            (PRODUCTOS_JUNIO, ["AHORRO", "TDC"], "2026-06", {"AHORRO": "783.28", "TDC": "123.45"}),
+        ):
+            with self.subTest(question=question):
+                reply = self.ask(thread, question)
+                chart = reply["charts"][0]
+                self.assertEqual(chart["period"], "2026-06")
+                self.assertEqual({p["label"]: p["y"] for p in chart["points"]}, points)
+                self.assertEqual({s["name"] for s in chart["series"]}, set(products))
+                self.assert_hub_tools(question, reply,
+                    ("proyectar_saldos_propios", {"productos": products, "corte": cutoff}),
+                    ("preparar_grafica", {"resultados": chart["result_ids"], "tipo": "barras"}))
+        wrong_cut = self.ask(thread, CORTE_SIN_INVENTARIO)
+        self.assertFalse(wrong_cut["charts"] or wrong_cut["tables"])
+        self.assertIn("corte solicitado", wrong_cut["answer"])
+        self.assert_hub_tools(CORTE_SIN_INVENTARIO, wrong_cut,
+            ("proyectar_saldos_propios", {"productos": ["AHORRO"], "corte": "2026-05"}))
+        self.own_db.assert_called_once()
+        self.global_db.assert_not_called()
+
+    def test_inventory_changed_values_and_total_by_product_use_no_fresh_sql(self):
+        ACCOUNTS[101][0] = (1101, "CHEQUES", 20260630, Decimal("12000.50"))
+        thread = self.new_thread()
+        self.ask(thread, INVENTARIO)
+        for question, args, points in (
+            (BARRAS_NUMERADA, {"productos": ["AHORRO", "CHEQUES"], "corte": "ultimo"},
+             {"CHEQUES": "12000.50", "AHORRO": "783.28"}),
+            (PRODUCTOS_SALDO_TOTAL, {"productos": ["AHORRO", "TDC"], "corte": "2026-06", "metrica": "saldo_total"},
+             {"AHORRO": "783.28", "TDC": "57819.34"}),
+        ):
+            with self.subTest(question=question):
+                reply = self.ask(thread, question)
+                chart = reply["charts"][0]
+                self.assertEqual({p["label"]: p["y"] for p in chart["points"]}, points)
+                self.assert_hub_tools(question, reply, ("proyectar_saldos_propios", args),
+                    ("preparar_grafica", {"resultados": chart["result_ids"], "tipo": "barras"}))
+        self.assertIn("saldo positivo representa deuda", reply["answer"])
+        self.own_db.assert_called_once()
+        self.global_db.assert_not_called()
+
+    def test_purchase_paraphrases_and_explicit_subperiod(self):
+        thread = self.new_thread()
+        self.ask(thread, MENSUAL)
+        self.ask(thread, LINEA)
+        quarter = self.ask(thread, TRIMESTRE_PARAFRASIS)
+        chart = quarter["charts"][0]
+        self.assertEqual((chart["series"][0]["x"], chart["series"][0]["y"]), (TRIMESTRES, ["2089.09", "3321.93"]))
+        self.assert_hub_tools(TRIMESTRE_PARAFRASIS, quarter,
+            ("agrupar_compras_propias", {"agrupacion": "trimestre", "resultado_base": "", "periodo": ""}),
+            ("preparar_grafica", {"resultados": chart["result_ids"], "tipo": "barras"}))
+        for question, period, amount, label in (
+            (ANUAL_PARAFRASIS, "", "5,411.02", "febrero a junio"),
+            (ANUAL_ABRIL_MAYO, "2026-04/2026-05", "2,190.44", "abril a mayo"),
+        ):
+            with self.subTest(question=question):
+                reply = self.ask(thread, question)
+                self.assertFalse(reply["blocked"])
+                self.assertEqual(reply["tables"][0]["rows"], [{"anio": f"2026 (parcial, {label})", "valor": amount}])
+                self.assertIn(amount, reply["answer"])
+                self.assertIn(label, reply["answer"])
+                self.assert_hub_tools(question, reply,
+                    ("agrupar_compras_propias", {"agrupacion": "anio", "resultado_base": "", "periodo": period}))
+        self.global_db.assert_not_called()
+
+    def test_ambiguous_period_missing_reference_and_outside_period_stop_before_sql(self):
+        thread = self.new_thread()
+        self.ask(thread, MENSUAL)
+        self.ask(thread, COMPRA_ABRIL_MAYO)
+        connections = self.own_db.call_count
+        for question, base, period, expected in (
+            (PERIODO_AMBIGUO, "", "", "¿Qué período de compras quieres agrupar?"),
+            (PERIODO_AMBIGUO_PROPIO, "", "", "¿Qué período de compras quieres agrupar?"),
+            (REFERENCIA_AJENA, "R999", "", "Indica qué resultado de compras propias de este hilo"),
+            (PERIODO_SIN_EVIDENCIA, "", "2026-01/2026-06", "período no está cubierto"),
+        ):
+            with self.subTest(question=question):
+                reply = self.ask(thread, question)
+                self.assertFalse(reply["blocked"])
+                self.assertFalse(reply["charts"] or reply["tables"])
+                self.assertIn(expected, reply["answer"])
+                events = self.assert_hub_tools(question, reply,
+                    ("agrupar_compras_propias", {"agrupacion": "anio", "resultado_base": base, "periodo": period}))
+                self.assertTrue(any(e["event"] == "purchase_scope_clarification" for e in events))
+                self.assertFalse(any(e.get("sql_executed") for e in events))
+        self.assertEqual(self.own_db.call_count, connections)
+        self.global_db.assert_not_called()
+        explicit = self.ask(thread, REFERENCIA_EXPLICITA)
+        events = self.assert_hub_tools(REFERENCIA_EXPLICITA, explicit,
+            ("agrupar_compras_propias", {"agrupacion": "anio", "resultado_base": "R1", "periodo": ""}))
+        self.assertEqual(explicit["tables"][0]["rows"],
+                         [{"anio": "2026 (parcial, febrero a junio)", "valor": "5,411.02"}])
+        resolution = next(e for e in events if e["event"] == "purchase_scope_resolved")
+        self.assertEqual((resolution["base_id"], resolution["period"]), ("R1", "2026-02/2026-06"))
+
+    def test_graph_rejects_monthly_id_even_if_verified_in_same_quarter_turn(self):
+        thread = self.new_thread()
+        self.ask(thread, MENSUAL)
+        reply = self.ask(thread, GRAFICA_ID_INCORRECTO)
+        self.assertFalse(reply["charts"])
+        self.assertIn("No se generó la gráfica", reply["answer"])
+        self.assertNotIn("se muestran en la gráfica", reply["answer"])
+        events = self.assert_hub_tools(GRAFICA_ID_INCORRECTO, reply,
+            ("agrupar_compras_propias", {"agrupacion": "mes", "resultado_base": "", "periodo": ""}),
+            ("agrupar_compras_propias", {"agrupacion": "trimestre"}),
+            ("preparar_grafica", {"resultados": ["R2"], "tipo": "barras"}))
+        self.assertEqual([e["result_id"] for e in events if e["event"] == "purchase_scope_resolved"], ["R2", "R3"])
+        self.assertIn("Usa el ID agrupado de compras del turno", reply["answer"])
+        self.assertFalse(any(e["event"] == "graph_input" for e in events))

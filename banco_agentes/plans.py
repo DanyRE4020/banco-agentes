@@ -305,11 +305,12 @@ def quality_query(plan, params):
             "Regla propuesta de consistencia referencial: cada hecho debe tener cliente y producto en las dimensiones.")
 
 
-def execute_plan(raw, *, quality=False):
+def execute_plan(raw, *, quality=False, verified_purchase=False):
     started = time.perf_counter()
     scope = raw.get("alcance")
     operation = "quality" if quality else "own_analysis" if scope == "propio" else "aggregate_balance"
-    denial = authorize(operation)
+    verified_purchase = verified_purchase and not quality and is_purchase_plan(raw)
+    denial = authorize(operation, verified_purchase=True) if verified_purchase else authorize(operation)
     if denial:
         return {**denial, "sql_executed": False}
     try:

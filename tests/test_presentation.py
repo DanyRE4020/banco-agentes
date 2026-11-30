@@ -1,10 +1,10 @@
 import unittest
-from types import SimpleNamespace
 
 from banco_agentes.conversation import presentation_fields, render_turn
 from banco_agentes.governance import REQUEST, SESSION, DemoSession
-from banco_agentes.general_agents import plan_options
+from banco_agentes.general_agents import Turn, plan_options
 from banco_agentes.presentation import decimal_text, result_text, result_table, source_entry
+from banco_agentes.runtime import Trace
 
 
 def result(metric="total", **changes):
@@ -19,8 +19,9 @@ def result(metric="total", **changes):
 
 
 def turn_with(value):
-    return SimpleNamespace(results=[value], policy=None, charts=[], memory={}, sources=[],
-                           documentation=[], chart_issues=[], trace=SimpleNamespace(records=[]))
+    turn = Turn(Trace(), {})
+    turn.results = [value]
+    return turn
 
 
 class PresentationTests(unittest.TestCase):

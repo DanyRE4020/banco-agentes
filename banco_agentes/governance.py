@@ -31,7 +31,6 @@ SESSION = ContextVar("demo_session", default=DemoSession())
 REQUEST = ContextVar("demo_request", default="")
 AUDIT = ContextVar("demo_audit", default=None)
 OWN_ACCOUNT_REFS = ContextVar("own_account_refs", default=None)
-OWN_PURCHASE_FOLLOWUP = ContextVar("own_purchase_followup", default=None)
 CLIENT_CATALOG_QUALITY_MESSAGE = (
     "Con tu perfil Cliente puedes consultar tus propios saldos y movimientos. "
     "La revisión de calidad del catálogo general está reservada al perfil Empleado"
@@ -126,13 +125,7 @@ def mask_employee_ranking(balances):
             for index, (letter, balance) in enumerate(zip("ABCDE", balances), 1)]
 
 
-def referenced_annual_purchases(question):
-    return bool(re.fullmatch(
-        r"(?:ahora )?(?:muestrame|dame) el (?:total|acumulado) anual de esas (?:mismas )?compras "
-        r"(?:para|en) el mismo periodo", normalize(question).strip(" ¿?¡!.")))
-
-
-def request_denial():
+def request_denial(*, verified_purchase=False):
     session = SESSION.get()
     if session is None:
         return "missing_identity"
@@ -152,21 +145,22 @@ def request_denial():
     for value in re.findall(r"\b(?:cliente|num_cte)\s*[=:]?\s*(\d+)\b", text):
         if int(value) != session.customer_id:
             return "foreign_customer"
-    if re.search(r"\b(consultar_datos_global|datos globales|saldo global|cuentas del banco)\b", text):
+    if re.search(r"\b(consultar_datos_global|datos globales|saldo global|compras globales|de todos los clientes|"
+                 r"(?:total|agregado|compras|saldos?|datos|cuentas|clientes)(?: general)? del banco)\b", text):
         return "aggregate_not_allowed"
-    own_reference = OWN_PURCHASE_FOLLOWUP.get() == session and referenced_annual_purchases(text)
+    # La referencia validada solo resuelve el alcance ambiguo, después de los bloqueos efectivos.
     if (re.search(r"\b(total|suman|agregado|todas las cuentas)\b", text)
-            and not re.search(r"\b(mi|mis|propias|propios)\b", text) and not own_reference):
+            and not re.search(r"\b(mi|mis|propias|propios)\b", text) and not verified_purchase):
         return "aggregate_not_allowed"
     return None
 
 
-def authorize(operation):
+def authorize(operation, *, verified_purchase=False):
     session = SESSION.get()
     if session is None:
         return {"status": "denied", "error_code": request_denial(),
                 "message": "Acceso bloqueado. Inicia sesión para consultar datos."}
-    reason = request_denial()
+    reason = request_denial(verified_purchase=verified_purchase and operation == "own_analysis")
     allowed = reason is None
     if operation in {"aggregate_balance", "quality", "employee_ranking"} and session.profile != "Analista":
         allowed, reason = False, "analyst_only"

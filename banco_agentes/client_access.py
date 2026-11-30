@@ -1,11 +1,9 @@
 """Consultas de Cliente por la conexión dedicada y el num_cte autenticado."""
 import os
-import re
 from contextlib import contextmanager
 from decimal import Decimal
 
-from .catalog import normalize
-from .governance import SESSION, authorize, referenced_annual_purchases
+from .governance import SESSION, authorize
 from .semantics import DATASETS, DIM
 
 ROLE = "banco_cliente"
@@ -104,51 +102,53 @@ def query_accounts():
             "notes": [], "sql_executed": True}
 
 
-def requested_deposit_chart(question):
-    return bool(re.fullmatch(
-        r"(?:\d+\.\s*)?compara en (?:una )?grafica de barras el saldo a favor de mis cuentas de "
-        r"(?:cheques y ahorro|ahorro y cheques) al ultimo corte", normalize(question).strip(" ¿?¡!.")))
-
-
-def deposit_result_from_inventory(inventory):
-    """Reduce el inventario verificado a saldos a favor de dos productos al mismo corte."""
-    cut = max((row["corte"] for row in inventory["rows"]), default="")
-    values = {"CHEQUES": [], "AHORRO": []}
+def balances_from_inventory(inventory, products, cutoff, metric):
+    """Proyecta saldos de los productos elegidos desde el inventario verificado."""
+    last_cut = max((row["corte"] for row in inventory["rows"]), default="")
+    month = last_cut[:7] if cutoff == "ultimo" else cutoff
+    cut = last_cut if cutoff == "ultimo" else max(
+        (row["corte"] for row in inventory["rows"] if row["corte"][:7] == month), default="")
+    values = {product: [] for product in products}
     for row in inventory["rows"]:
         if row["producto"] not in values:
             continue
-        favor = row["saldo_a_favor"]
-        if row["corte"] != cut or (favor is None and row["deuda"] is None):
+        favor, debt = row["saldo_a_favor"], row["deuda"]
+        if row["corte"] != cut or (favor is None and debt is None):
             return None
-        values[row["producto"]].append(Decimal(favor) if favor is not None else Decimal(0))
+        net = Decimal(favor) if favor is not None else -Decimal(debt)
+        if metric == "saldo_a_favor":
+            value = max(net, Decimal(0))
+        else:
+            # Reconstruye el saldo_mes del inventario: para créditos, la deuda tiene signo positivo.
+            value = -net if row["producto"] in {"TDC", "C_PERSONAL"} else net
+        values[row["producto"]].append(value)
     if not all(values.values()):
         return None
     rows = [{"producto": product, "valor": format(sum(balances), ".2f"),
              "filas": len(balances), "observados": len(balances)} for product, balances in values.items()]
+    note = ("Los importes corresponden al saldo a favor de tus cuentas verificadas al mismo corte."
+            if metric == "saldo_a_favor" else
+            "Los importes son saldos de cierre por producto. En TDC y C_PERSONAL, un saldo positivo representa deuda.")
     return {
         **inventory, "sql_executed": False,
-        "plan": {**inventory["plan"], "metrica": "total", "desde": cut[:7], "hasta": cut[:7], "agrupar": ("producto",)},
+        "plan": {**inventory["plan"], "metrica": "total", "desde": month, "hasta": month, "agrupar": ("producto",)},
         "columns": ["producto", "valor", "filas", "observados"], "rows": rows,
-        "rule": "Saldo a favor por producto derivado del inventario verificado del mismo hilo.",
-        "notes": ["Los importes corresponden al saldo a favor de tus cuentas verificadas al mismo corte."],
+        "rule": "Saldos por producto derivados del inventario verificado del mismo hilo.",
+        "notes": [note],
     }
 
 
-def purchase_followup_group(question):
-    if referenced_annual_purchases(question):
-        return "anio"
-    if re.fullmatch(r"(?:ahora )?agrupalas por trimestre(?: calendario)? y muestralas en barras",
-                    normalize(question).strip(" ¿?¡!.")):
-        return "trimestre"
-    return None
+def verified_purchases(memory):
+    return [result for result in memory.get("results", ())
+            if result["status"] == "ok" and result.get("agent") == "data_analytics"
+            and result.get("scope") == "propio" and result.get("table") == CLIENT_TABLES["movimientos"]
+            and is_purchase_plan(result["plan"])]
 
 
 def verified_purchase_periods(memory):
     last_ids = set(memory.get("last_ids", []))
-    return {(result["plan"]["desde"], result["plan"]["hasta"]) for result in memory.get("results", [])
-            if result["id"] in last_ids and result["status"] == "ok"
-            and result.get("agent") == "data_analytics" and result.get("scope") == "propio"
-            and result.get("table") == CLIENT_TABLES["movimientos"] and is_purchase_plan(result["plan"])}
+    return {(result["plan"]["desde"], result["plan"]["hasta"]) for result in verified_purchases(memory)
+            if result["id"] in last_ids}
 
 
 def purchase_plan(periodo, agrupar="mes"):

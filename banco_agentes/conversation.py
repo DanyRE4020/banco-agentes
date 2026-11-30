@@ -16,8 +16,8 @@ from .governance import (AUDIT, CLIENT_CATALOG_QUALITY_MESSAGE, REQUEST, SESSION
                          authorize_technical_catalog, catalog_quality_requested, customer_completeness_rule,
                          foreign_client_alias_requested, format_governance, request_denial, review_policy,
                          technical_catalog_requested)
-from .governance import OWN_ACCOUNT_REFS, OWN_PURCHASE_FOLLOWUP, employee_individual_request, requested_accounts
-from .client_access import own_account_numbers, purchase_followup_group, verified_purchase_periods
+from .governance import OWN_ACCOUNT_REFS, employee_individual_request, requested_accounts
+from .client_access import own_account_numbers, verified_purchases
 from .employee_flow import employee_turn
 from .runtime import Trace
 from .response_layout import decode_final, make_layout
@@ -68,8 +68,9 @@ def format_query_details(result):
 
 
 def render_turn(turn, answer):
-    denied = request_denial()
-    if denied:
+    if turn.purchase_clarification and not turn.verified_purchase_ids:
+        return turn.purchase_clarification, []
+    if not can_present_results(turn):
         policy = format_governance(turn.policy or review_policy())
         return policy, []
     sections = []
@@ -101,7 +102,7 @@ def render_turn(turn, answer):
             sections.extend(documentation_body(text) for text in dict.fromkeys(turn.documentation))
     elif not verified and not definitions and not turn.policy and not graph_failed and answer.strip():
         sections.insert(0, documentation_body(answer))
-    if graph_failed and not verified:
+    if graph_failed:
         sections.append("No se generó la gráfica solicitada.")
     sections.extend(turn.chart_issues)
     if not sections:
@@ -122,7 +123,7 @@ def permission_denial(question, message, trace, start):
 
 def can_present_results(turn):
     # La explicación es opcional; cada resultado pasa por execute_plan/authorize.
-    return not request_denial()
+    return not request_denial() or (bool(turn.verified_purchase_ids) and not request_denial(verified_purchase=True))
 
 
 def presentation_results(turn):
@@ -132,6 +133,8 @@ def presentation_results(turn):
     if cached is not None:
         return cached
     results = [result for result in turn.results if "rows" in result]
+    if turn.pending_purchase_scope:
+        results = [result for result in results if result["id"] in turn.verified_purchase_ids]
     chart_ids = {key for chart in turn.charts for key in chart.get("result_ids", [])}
     choice = getattr(turn, "presentation_choice", None)
     requested = set(choice.resultados if choice and choice.resultados else chart_ids)
@@ -140,7 +143,7 @@ def presentation_results(turn):
         results = selected
     authorized = []
     for result in results:
-        if authorize("own_analysis" if result["scope"] == "propio" else "aggregate_balance"):
+        if turn.authorize_result(result):
             continue
         authorized.append(result)
     turn.selected_presentation_results = authorized
@@ -148,7 +151,7 @@ def presentation_results(turn):
 
 
 def presentation_fields(turn):
-    if not can_present_results(turn):
+    if (turn.purchase_clarification and not turn.verified_purchase_ids) or not can_present_results(turn):
         return {"sources": [], "tables": [], "query_details": ""}
     results = presentation_results(turn)
     layout = make_layout(turn, results, REQUEST.get())
@@ -433,7 +436,6 @@ class Conversation:
         trace = Trace(emit)
         tokens = SESSION.set(self.identity), REQUEST.set(question), AUDIT.set(trace)
         accounts_token = OWN_ACCOUNT_REFS.set(None)
-        purchase_token = OWN_PURCHASE_FOLLOWUP.set(None)
         start = time.perf_counter()
         runner = None
         session = None
@@ -483,20 +485,18 @@ class Conversation:
                 return {"question": question, **employee, "trace": trace.records,
                         "total_seconds": time.perf_counter() - start}
             memory = self.verified_memory(session)
-            grouping = purchase_followup_group(question) if self.identity.profile == "Cliente" else None
-            periods = verified_purchase_periods(memory) if grouping else set()
-            period = "/".join(next(iter(periods))) if len(periods) == 1 else None
-            if grouping == "anio" and period:
-                OWN_PURCHASE_FOLLOWUP.set(self.identity)
             denied = request_denial()
-            if denied:
+            pending_purchase = (denied == "aggregate_not_allowed" and not request_denial(verified_purchase=True)
+                                and bool(verified_purchases(memory)))
+            if denied and not pending_purchase:
                 memory = {}
             trace.records.append({"event": "conversation_session", "session_id": self.id,
                                   "reused": reused, "memory_results": len(memory.get("results", []))})
-            if denied:
+            if denied and not pending_purchase:
                 trace.records.append({"event": "access_blocked", "agent": "policy_code", "reason": denied,
                                       "sql_executed": False, "profile": self.identity.profile})
             turn = Turn(trace, memory)
+            turn.pending_purchase_scope = pending_purchase
             turn.variation = variation_request(question, memory.get("variation_scope", {}).get("rate_mode"),
                 has_balances=bool(memory.get("balance_chart") or memory.get("last_ids")))
             trace.records.append({"event": "context_snapshot", "agent": "orquestador",
@@ -521,10 +521,7 @@ class Conversation:
                                           "tool": "consultar_politica_calidad", "rule": "DQ-01", "citation": citation})
                 revision = ""
             if revision is None and not denied:
-                if self.identity.profile == "Cliente":
-                    revision = await asyncio.to_thread(turn.reuse_client_followup, question, grouping, period)
-                if revision is None:
-                    revision = await asyncio.to_thread(turn.revise_balance_chart, question)
+                revision = await asyncio.to_thread(turn.revise_balance_chart, question)
             if revision is None:
                 recovered = False
                 runner = Runner(app_name=APP_NAME, agent=build_general_agents(turn, self.model_factory),
@@ -565,10 +562,13 @@ class Conversation:
                 answer = revision
             if turn.rag_answers:
                 trace.records.append({"event": "rag_hub_review", "agent": "orquestador", "answer": answer})
+            if pending_purchase and not can_present_results(turn) and not turn.purchase_clarification:
+                trace.records.append({"event": "access_blocked", "agent": "policy_code", "reason": denied,
+                                      "sql_executed": False, "profile": self.identity.profile})
             answer, charts = render_turn(turn, answer)
             if timed_out:
                 answer += "\n\nEl turno alcanzó su límite de tiempo. La revisión quedó parcial."
-            if not denied:
+            if can_present_results(turn) and not (turn.purchase_clarification and not turn.verified_purchase_ids):
                 await self._save(session, memory, turn, question, answer)
             fields = presentation_fields(turn)
             if self.web_bound and self.identity.profile == "Analista" and can_present_results(turn):
@@ -591,7 +591,6 @@ class Conversation:
                 REQUEST.reset(tokens[1])
                 AUDIT.reset(tokens[2])
                 OWN_ACCOUNT_REFS.reset(accounts_token)
-                OWN_PURCHASE_FOLLOWUP.reset(purchase_token)
 
     async def _save(self, session, memory, turn, question, answer):
         current = turn.rememberable()
