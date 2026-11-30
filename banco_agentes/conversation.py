@@ -20,7 +20,7 @@ from .governance import OWN_ACCOUNT_REFS, employee_individual_request, requested
 from .client_access import own_account_numbers, verified_purchases
 from .employee_flow import employee_turn
 from .runtime import Trace
-from .response_layout import decode_final, make_layout
+from .response_layout import PresentationChoice, decode_final, make_layout
 from .presentation import documentation_body, result_text, result_table, source_entry
 from .providers import ModelCallError
 from .semantics import CUSTOMER_COMPLETENESS_DETAIL
@@ -77,6 +77,7 @@ def render_turn(turn, answer):
     verified = presentation_results(turn)
     layout = make_layout(turn, verified, REQUEST.get())
     graph_failed = bool(turn.chart_issues) and not layout["charts"]
+    missing_presentation = getattr(turn, "presentation_missing_ids", ())
     definitions = getattr(turn, "field_definitions", {})
     if not verified and SESSION.get().profile == "Analista" and requests_quarter(REQUEST.get()):
         issue = next((result["message"] for result in turn.results if result["status"] == "invalid_plan"), None)
@@ -84,6 +85,8 @@ def render_turn(turn, answer):
             return "No se pudo obtener un resultado verificado. " + issue, []
     if layout["conclusion"]:
         sections.append(layout["conclusion"])
+    if missing_presentation:
+        sections.append("El resultado elegido para la respuesta no está disponible en este chat.")
     sections.extend(definitions.values())
     sections.extend(layout["notes"])
     for result in turn.results:
@@ -100,7 +103,8 @@ def render_turn(turn, answer):
             sections.append(documentation_body(answer))
         else:
             sections.extend(documentation_body(text) for text in dict.fromkeys(turn.documentation))
-    elif not verified and not definitions and not turn.policy and not graph_failed and answer.strip():
+    elif (not verified and not definitions and not turn.policy and not graph_failed
+          and not missing_presentation and answer.strip()):
         sections.insert(0, documentation_body(answer))
     if graph_failed:
         sections.append("No se generó la gráfica solicitada.")
@@ -137,17 +141,62 @@ def presentation_results(turn):
         results = [result for result in results if result["id"] in turn.verified_purchase_ids]
     chart_ids = {key for chart in turn.charts for key in chart.get("result_ids", [])}
     choice = getattr(turn, "presentation_choice", None)
-    requested = set(choice.resultados if choice and choice.resultados else chart_ids)
+    explicit_ids = list(dict.fromkeys(choice.resultados)) if choice else []
+    client_selection = bool(explicit_ids) and SESSION.get().profile == "Cliente"
+    if client_selection and not turn.pending_purchase_scope:
+        current_ids = {result["id"] for result in results}
+        for result_id in explicit_ids:
+            if result_id not in current_ids and (inventory := turn.verified_inventory(result_id)):
+                results.append(inventory)
+    requested = set(explicit_ids) or chart_ids
     selected = [r for r in results if r["id"] in requested]
-    if selected:
+    if selected or client_selection:
         results = selected
     authorized = []
     for result in results:
         if turn.authorize_result(result):
             continue
         authorized.append(result)
+    if client_selection:
+        authorized_ids = {result["id"] for result in authorized}
+        missing = [result_id for result_id in explicit_ids if result_id not in authorized_ids]
+        if missing:
+            turn.presentation_missing_ids = missing
+            turn.trace.records.append({"event": "presentation_result_unavailable", "agent": "orquestador",
+                                       "requested_ids": explicit_ids, "missing_ids": missing})
     turn.selected_presentation_results = authorized
     return authorized
+
+
+def recover_client_chart(turn, question, error, response):
+    if (SESSION.get().profile != "Cliente" or getattr(error, "code", None) != 503
+            or response is None or response.name != "preparar_grafica"
+            or (response.response or {}).get("status") != "chart"
+            or len(turn.charts) != 1 or turn.chart_issues or turn.catalog_denial or not can_present_results(turn)):
+        return False
+    failure = next((entry for entry in reversed(turn.trace.records) if entry["event"] == "model_call"), {})
+    if (failure.get("agent"), failure.get("provider"), failure.get("status"), failure.get("error_code")) != (
+            "orquestador", "gemini", "failed", 503):
+        return False
+
+    chart = turn.charts[0]
+    ids = chart["result_ids"]
+    if (not ids or response.response.get("result_ids") != ids or not chart["points"] or not chart["citations"]
+            or any(point["y"] is None for point in chart["points"])
+            or any(value is None for series in chart.get("series", ()) for value in series["y"])):
+        return False
+    known = {result["id"]: result for result in turn.graph_results() if result["status"] == "ok"}
+    if any(result_id not in known or turn.authorize_result(known[result_id]) for result_id in ids):
+        return False
+
+    candidates = [known[result_id] for result_id in ids]
+    turn.presentation_choice = PresentationChoice(formato="grafica", resultados=ids, tipo_grafica=chart["type"])
+    if not make_layout(turn, candidates, question)["charts"]:
+        return False
+    turn.selected_presentation_results = candidates
+    turn.trace.records.append({"event": "client_chart_recovery", "agent": "orquestador",
+                               "error_code": 503, "result_ids": ids, "sql_executed": False})
+    return True
 
 
 def presentation_fields(turn):
@@ -524,6 +573,7 @@ class Conversation:
                 revision = await asyncio.to_thread(turn.revise_balance_chart, question)
             if revision is None:
                 recovered = False
+                hub_tool_response = None
                 runner = Runner(app_name=APP_NAME, agent=build_general_agents(turn, self.model_factory),
                                 session_service=self.service)
                 try:
@@ -533,8 +583,13 @@ class Conversation:
                             new_message=types.Content(role="user", parts=[types.Part(text=question)]),
                             run_config=RunConfig(max_llm_calls=12),
                         ):
-                            if event.author == "orquestador" and event.is_final_response() and event.content:
-                                answer = "".join(part.text for part in event.content.parts or [] if part.text and not part.thought)
+                            if event.author == "orquestador" and event.content:
+                                parts = event.content.parts or []
+                                for part in parts:
+                                    if part.function_call or part.function_response:
+                                        hub_tool_response = part.function_response
+                                if event.is_final_response():
+                                    answer = "".join(part.text for part in parts if part.text and not part.thought)
                 except TimeoutError:
                     if not (any("rows" in r for r in turn.results) or turn.documentation or turn.field_definitions
                             or turn.rag_answers or turn.charts or turn.catalog_denial):
@@ -542,7 +597,8 @@ class Conversation:
                     timed_out = True
                     trace.record("turn_timeout_partial", "orquestador")
                 except ModelCallError as error:
-                    recovered = recover_grouped_balances(turn, question, error)
+                    recovered = (not answer and recover_client_chart(turn, question, error, hub_tool_response)
+                                 or recover_grouped_balances(turn, question, error))
                     if not recovered:
                         raise
                 if turn.catalog_denial:

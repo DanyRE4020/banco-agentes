@@ -1,4 +1,4 @@
-"""Reproduce las preguntas de los dos hilos de Cliente observados en c154534."""
+"""Reproduce los seguimientos de los hilos de Cliente con dobles de ADK y PostgreSQL."""
 
 import json
 import tempfile
@@ -16,7 +16,8 @@ from google.genai import types
 
 from banco_agentes.auth import password_record
 from banco_agentes.documents import DocumentStore
-from banco_agentes.governance import REQUEST, request_denial
+from banco_agentes.governance import AUDIT, REQUEST, request_denial
+from banco_agentes.providers import ModelCallError
 from banco_agentes.web import create_app
 
 from test_client_isolation import ACCOUNTS, MOVEMENTS, ScopedConnection
@@ -31,6 +32,7 @@ TRIMESTRAL = "Ahora agrúpalas por trimestre calendario y muéstralas en barras.
 ANUAL = "Ahora muéstrame el total anual de esas mismas compras para el mismo período."
 GRAFICA_FALLIDA = "Grafica las compras por trimestre."
 BARRAS_PARAFRASIS = "Hazme una gráfica de barras del saldo a favor de mis cuentas de AHORRO y CHEQUES al cierre más reciente."
+BARRAS_8011 = "Hazme una gráfica de barras con el saldo a favor de AHORRO y CHEQUES al cierre más reciente."
 TRIMESTRE_PARAFRASIS = "Agrupa esas compras por trimestre calendario y grafícalas en barras."
 ANUAL_PARAFRASIS = "Dame el total anual de las compras que acabas de mostrar, sin cambiar el intervalo."
 ANUAL_ABRIL_MAYO = "Ahora muéstrame el total anual de esas mismas compras para el mismo período de abril a mayo de 2026."
@@ -52,6 +54,8 @@ TRIMESTRES = ["T1 2026 (parcial, febrero a marzo)", "T2 2026 (abril a junio)"]
 
 class ReplayModel(BaseLlm):
     agent: str
+    repeated_inventory_id: str = ""
+    fail_after: str = ""
     emitted: ClassVar[list] = []
 
     async def generate_content_async(self, llm_request, stream=False):
@@ -70,6 +74,12 @@ class ReplayModel(BaseLlm):
 
         response = next((part.function_response for part in llm_request.contents[-1].parts
                          if part.function_response), None)
+        if self.agent == "orquestador" and self.fail_after == (response.name if response else "inicio"):
+            AUDIT.get().records.append({"event": "model_call", "agent": self.agent, "provider": "gemini",
+                                       "model": self.model, "status": "failed", "error_code": 503})
+            error = ModelCallError("Gemini ServerError simulado")
+            error.code = 503
+            raise error
         products = {
             COMPARACION: (["CHEQUES", "AHORRO"], "ultimo"),
             BARRAS_PARAFRASIS: (["AHORRO", "CHEQUES"], "ultimo"),
@@ -100,7 +110,13 @@ class ReplayModel(BaseLlm):
                 period = "2026-04/2026-05" if question == COMPRA_ABRIL_MAYO else "2026-02/2026-06"
                 part = call("mis_gastos_por_mes", periodo=period)
         elif response is None:
-            if question == PRODUCTOS_SALDO_TOTAL:
+            if question == INVENTARIO and self.repeated_inventory_id:
+                part = call("proyectar_saldos_propios", productos=["CHEQUES", "AHORRO", "TDC", "C_PERSONAL"],
+                            corte="ultimo", resultado_base="R1", metrica="saldo_a_favor")
+            elif question == BARRAS_8011:
+                part = call("proyectar_saldos_propios", productos=["AHORRO", "CHEQUES"],
+                            corte="ultimo", resultado_base="R2", metrica="saldo_a_favor")
+            elif question == PRODUCTOS_SALDO_TOTAL:
                 part = call("proyectar_saldos_propios", productos=["AHORRO", "TDC"],
                             corte="2026-06", metrica="saldo_total")
             elif question in products:
@@ -120,8 +136,11 @@ class ReplayModel(BaseLlm):
                 part = call("data_analytics", request=question)
         elif response.name == "proyectar_saldos_propios":
             result_id = response.response.get("id")
-            part = (call("preparar_grafica", resultados=[result_id], tipo="barras") if result_id
-                    else final(answer=response.response["message"]))
+            if question == INVENTARIO and self.repeated_inventory_id:
+                part = final([self.repeated_inventory_id], "tabla")
+            else:
+                part = (call("preparar_grafica", resultados=[result_id], tipo="barras") if result_id
+                        else final(answer=response.response["message"]))
         elif response.name == "agrupar_compras_propias":
             result_id = response.response.get("id")
             if not result_id:
@@ -152,6 +171,7 @@ class ReplayModel(BaseLlm):
 class ClientFollowupTests(unittest.TestCase):
     def setUp(self):
         ReplayModel.emitted.clear()
+        self.model_options = {}
         stack = ExitStack()
         self.addCleanup(stack.close)
         directory = Path(stack.enter_context(tempfile.TemporaryDirectory()))
@@ -175,7 +195,8 @@ class ClientFollowupTests(unittest.TestCase):
                                                side_effect=lambda: ScopedConnection("banco_cliente")))
         self.global_db = stack.enter_context(patch("banco_agentes.plans.connect_readonly"))
         stack.enter_context(patch("banco_agentes.general_agents.create_model",
-                                  side_effect=lambda agent, *a, **k: ReplayModel(model="doble", agent=agent)))
+                                  side_effect=lambda agent, *a, **k: ReplayModel(model="doble", agent=agent,
+                                                                                 **self.model_options)))
         users = {name: {"rol": "Cliente", "num_cte": customer, **password_record("prueba-fixture-cli01")}
                  for name, customer in (("cliente_a", 101), ("cliente_b", 202))}
         self.client = stack.enter_context(TestClient(
@@ -186,8 +207,11 @@ class ClientFollowupTests(unittest.TestCase):
     def new_thread(self):
         return self.client.post("/api/conversations").raise_for_status().json()["conversation_id"]
 
+    def send(self, thread, question):
+        return self.client.post("/api/chat", json={"conversation_id": thread, "question": question})
+
     def ask(self, thread, question):
-        return self.client.post("/api/chat", json={"conversation_id": thread, "question": question}).raise_for_status().json()
+        return self.send(thread, question).raise_for_status().json()
 
     def trace(self, reply):
         return next(row["trace"] for row in map(json.loads, self.audit.read_text(encoding="utf-8").splitlines())
@@ -232,6 +256,116 @@ class ClientFollowupTests(unittest.TestCase):
         self.assertFalse(any(e.get("sql_executed") for e in events))
         self.assertEqual(self.own_db.call_count, 1)
         self.global_db.assert_not_called()
+
+    def repeat_inventory_like_8011(self, selected_id="R1"):
+        thread = self.new_thread()
+        initial = self.ask(thread, INVENTARIO)
+        self.model_options["repeated_inventory_id"] = selected_id
+        repeated = self.ask(thread, INVENTARIO)
+        self.model_options.clear()
+        return thread, initial, repeated
+
+    def test_8011_repeated_inventory_keeps_debts_and_graph_resolves_projection_origin(self):
+        thread, initial, repeated = self.repeat_inventory_like_8011()
+        self.assertEqual(repeated["presentation"]["result_ids"], ["R1"])
+        self.assertEqual(repeated["tables"], initial["tables"])
+        rows = repeated["tables"][0]["rows"]
+        self.assertEqual({r["producto"]: (r["saldo_a_favor"], r["deuda"]) for r in rows}, {
+            "CHEQUES": ("10,048.02", "Sin valor"), "AHORRO": ("783.28", "Sin valor"),
+            "TDC": ("Sin valor", "57,819.34"), "C_PERSONAL": ("Sin valor", "75,874.54"),
+        })
+        self.assertTrue(all("cuenta" in row for row in rows))
+        derived, = (e for e in self.trace(repeated) if e["event"] == "inventory_projection")
+        self.assertEqual((derived["result_id"], derived["base_result_id"]), ("R2", "R1"))
+
+        reply = self.ask(thread, BARRAS_8011)
+        chart, = reply["charts"]
+        self.assertEqual((chart["type"], chart["period"], chart["result_ids"]), ("barras", "2026-06", ["R3"]))
+        self.assertEqual({p["label"]: p["y"] for p in chart["points"]}, {"AHORRO": "783.28", "CHEQUES": "10048.02"})
+        events = self.assert_hub_tools(BARRAS_8011, reply,
+            ("proyectar_saldos_propios", {"productos": ["AHORRO", "CHEQUES"], "corte": "ultimo",
+                                        "resultado_base": "R2", "metrica": "saldo_a_favor"}),
+            ("preparar_grafica", {"resultados": ["R3"], "tipo": "barras"}))
+        projection, = (e for e in events if e["event"] == "inventory_projection")
+        self.assertEqual((projection["requested_base_id"], projection["base_result_id"]), ("R2", "R1"))
+        self.assertFalse(any(e.get("sql_executed") for e in events))
+        self.own_db.assert_called_once()
+        self.global_db.assert_not_called()
+
+    def test_unavailable_inventory_selection_does_not_display_the_projection(self):
+        _, _, reply = self.repeat_inventory_like_8011(selected_id="R99")
+        self.assertFalse(reply["tables"] or reply["charts"] or reply["presentation"]["result_ids"])
+        self.assertIn("resultado elegido", reply["answer"])
+        self.assertNotIn("10,048.02", reply["answer"])
+        mismatch, = (e for e in self.trace(reply) if e["event"] == "presentation_result_unavailable")
+        self.assertEqual(mismatch["missing_ids"], ["R99"])
+
+    def test_projection_id_from_another_session_is_rejected_even_with_a_local_inventory(self):
+        self.repeat_inventory_like_8011()
+        self.client.post("/api/login", json={"username": "cliente_b",
+                                            "password": "prueba-fixture-cli01"}).raise_for_status()
+        other = self.new_thread()
+        self.assertEqual(self.ask(other, INVENTARIO)["presentation"]["result_ids"], ["R1"])
+        reply = self.ask(other, BARRAS_8011)
+        self.assertIn("referencia", reply["answer"])
+        self.assertNotIn("corte solicitado", reply["answer"])
+        self.assertFalse(reply["tables"] or reply["charts"])
+        events = self.assert_hub_tools(BARRAS_8011, reply,
+            ("proyectar_saldos_propios", {"productos": ["AHORRO", "CHEQUES"], "corte": "ultimo",
+                                        "resultado_base": "R2", "metrica": "saldo_a_favor"}))
+        rejection, = (e for e in events if e["event"] == "inventory_reference_invalid")
+        self.assertEqual(rejection["requested_id"], "R2")
+        self.assertEqual(self.own_db.call_count, 2)
+
+    def test_projection_cannot_replace_an_inventory_that_left_verified_memory(self):
+        thread, _, _ = self.repeat_inventory_like_8011()
+        for _ in range(4):
+            self.assertTrue(self.ask(thread, COMPARACION)["charts"])
+        reply = self.ask(thread, BARRAS_8011)
+        self.assertFalse(reply["charts"])
+        events = self.trace(reply)
+        context, = (e for e in events if e["event"] == "context_snapshot")
+        self.assertEqual([r["id"] for r in context["results"]], ["R2", "R3", "R4", "R5", "R6"])
+        self.assertTrue(any(e["event"] == "inventory_reference_invalid" for e in events))
+        self.own_db.assert_called_once()
+
+    def test_client_provider_503_before_graph_keeps_the_error(self):
+        thread, _, _ = self.repeat_inventory_like_8011()
+        for stage in ("inicio", "proyectar_saldos_propios"):
+            with self.subTest(stage=stage):
+                self.model_options["fail_after"] = stage
+                response = self.send(thread, BARRAS_8011)
+                self.assertEqual(response.status_code, 503)
+                events = self.trace(response.json())
+                self.assertFalse(any(e["event"] in {"graph_requested", "client_chart_recovery"} for e in events))
+                self.assertEqual(any(e["event"] == "inventory_projection" for e in events), stage != "inicio")
+
+    def test_client_provider_503_after_graph_returns_the_verified_chart_and_sources(self):
+        thread, _, _ = self.repeat_inventory_like_8011()
+        self.model_options["fail_after"] = "preparar_grafica"
+        reply = self.ask(thread, BARRAS_8011)
+        chart, = reply["charts"]
+        self.assertEqual((chart["source"], chart["result_ids"]), ("cliente.saldos", ["R3"]))
+        self.assertEqual({p["label"]: p["y"] for p in chart["points"]}, {"AHORRO": "783.28", "CHEQUES": "10048.02"})
+        self.assertTrue(chart["citations"])
+        self.assertIn("Saldos de tus cuentas", {entry["label"] for entry in reply["sources"]})
+        self.assertIn("783.28", reply["answer"])
+        self.assertIn("10,048.02", reply["answer"])
+        events = self.trace(reply)
+        self.assertEqual([e["event"] for e in events if e["event"] in {
+            "chart_prepared", "model_call", "client_chart_recovery"
+        }], ["chart_prepared", "model_call", "client_chart_recovery"])
+        self.own_db.assert_called_once()
+
+    def test_client_provider_503_after_partial_chart_keeps_the_error(self):
+        MOVEMENTS[101] = [row for row in MOVEMENTS[101] if row[2] != 202604]
+        self.model_options["fail_after"] = "preparar_grafica"
+        response = self.send(self.new_thread(), MENSUAL)
+        self.assertEqual(response.status_code, 503)
+        events = self.trace(response.json())
+        prepared, = (e for e in events if e["event"] == "chart_prepared")
+        self.assertIn(None, prepared["chart"]["series"][0]["y"])
+        self.assertFalse(any(e["event"] == "client_chart_recovery" for e in events))
 
     def test_purchase_followups_keep_months_and_use_current_quarter_result(self):
         thread = self.new_thread()

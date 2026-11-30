@@ -163,6 +163,13 @@ class Turn:
         self.results.append(result)
         self.trace.records.append({"event": "validated_plan", "agent": agent, **result})
 
+    def verified_inventory(self, result_id=""):
+        return next((item for item in reversed(self.memory.get("results", []) + self.results)
+                     if item["status"] == "ok" and item.get("rows") and item.get("agent") == "data_analytics"
+                     and item.get("scope") == "propio" and item.get("table") == CLIENT_TABLES["saldos"]
+                     and item["plan"]["metrica"] == "cuentas_propias"
+                     and (not result_id or item["id"] == result_id)), None)
+
     def project_inventory(self, products, cutoff, base_id, metric):
         denial = authorize("own_analysis")
         if denial:
@@ -173,17 +180,27 @@ class Turn:
                 or (cutoff != "ultimo" and not re.fullmatch(r"[0-9]{4}-(?:0[1-9]|1[0-2])", cutoff))
                 or not isinstance(base_id, str) or metric not in ("saldo_a_favor", "saldo_total")):
             return {"status": "invalid_plan", "message": "Indica productos distintos, un corte válido y el tipo de saldo."}
-        inventory = next((item for item in reversed(self.memory.get("results", []) + self.results)
-                          if item["status"] == "ok" and item.get("agent") == "data_analytics"
-                          and item.get("scope") == "propio" and item.get("table") == CLIENT_TABLES["saldos"]
-                          and item["plan"]["metrica"] == "cuentas_propias"
-                          and (not base_id or item["id"] == base_id)), None)
-        result = balances_from_inventory(inventory, products, cutoff, metric) if inventory else None
+        inventory = self.verified_inventory(base_id)
+        if inventory is None and base_id:
+            projection = next((item for item in reversed(self.memory.get("results", []) + self.results)
+                               if item.get("id") == base_id and item["status"] == "ok"
+                               and item.get("inventory_base_id")), None)
+            if projection:
+                inventory = self.verified_inventory(projection["inventory_base_id"])
+        if inventory is None:
+            self.trace.records.append({"event": "inventory_reference_invalid", "agent": "data_analytics",
+                                       "requested_id": base_id, "sql_executed": False})
+            message = ("La referencia no corresponde a un inventario verificado disponible en este chat."
+                       if base_id else "Consulta primero tus cuentas para obtener un inventario verificado en este chat.")
+            return {"status": "invalid_reference", "message": message}
+        result = balances_from_inventory(inventory, products, cutoff, metric)
         if result is None:
             return {"status": "insufficient", "message": "El inventario verificado no cubre todos los productos y el corte solicitado."}
+        result["inventory_base_id"] = inventory["id"]
         self.register_result(result, "data_analytics", "propio")
         self.trace.records.append({"event": "inventory_projection", "agent": "data_analytics",
                                    "result_id": result["id"], "base_result_id": inventory["id"],
+                                   "requested_base_id": base_id,
                                    "products": products, "periodo": result["plan"]["hasta"],
                                    "metric": metric, "sql_executed": False})
         return compact_result(result)
@@ -459,8 +476,13 @@ class Turn:
         for result in self.memory.get("results", []):
             recent.append({"id": result["id"], "plan": result["plan"], "table": result["table"],
                            "sources": result["sources"], "row_count": len(result["rows"])})
-        return json.dumps({"turnos": self.memory.get("turns", []), "resultados": recent,
-                           "ultimos_resultados": self.memory.get("last_ids", [])}, ensure_ascii=False)
+            if result.get("inventory_base_id"):
+                recent[-1]["inventario_origen"] = result["inventory_base_id"]
+        context = {"turnos": self.memory.get("turns", []), "resultados": recent,
+                   "ultimos_resultados": self.memory.get("last_ids", [])}
+        if inventory := self.verified_inventory():
+            context["ultimo_inventario"] = inventory["id"]
+        return json.dumps(context, ensure_ascii=False)
 
 
 class EvidenceAgentTool(AgentTool):
@@ -737,7 +759,8 @@ def build_general_agents(turn, model_factory=None):
         Args:
             productos: Productos solicitados por el usuario.
             corte: Mes AAAA-MM solicitado, o ultimo para el último corte disponible en el inventario.
-            resultado_base: ID del inventario de este hilo. Vacío usa el más reciente.
+            resultado_base: ID de un inventario verificado del hilo o de una proyección que conserva su inventario de origen.
+                Vacío usa el inventario verificado más reciente.
             metrica: saldo_a_favor o saldo_total de cierre, según lo solicitado.
         """
         return turn.project_inventory(productos, corte, resultado_base, metrica)
