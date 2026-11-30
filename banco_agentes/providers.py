@@ -196,8 +196,9 @@ class MeteredGemini(Gemini):
         turn_deadline = MODEL_DEADLINE.get()
         if turn_deadline is not None:
             deadline = min(deadline, turn_deadline)
+        max_attempts = 1 if self._agent_name == "redactor_reporte" else MAX_MODEL_ATTEMPTS
         async with asyncio.timeout_at(deadline):
-            for attempt in range(1, MAX_MODEL_ATTEMPTS + 1):
+            for attempt in range(1, max_attempts + 1):
                 emitted = False
                 try:
                     # Repite solo Gemini; Runner, AgentTool y SQL no se reinician.
@@ -214,10 +215,10 @@ class MeteredGemini(Gemini):
                              "attempt": attempt, "delay_seconds": delay,
                              "delay_source": details.get("retry_delay_source", "backoff")}
                     self._trace.records.append(retry)
-                    if emitted or attempt == MAX_MODEL_ATTEMPTS or delay >= deadline - loop.time():
+                    if emitted or attempt == max_attempts or delay >= deadline - loop.time():
                         retry["status"] = "skipped"
                         retry["reason"] = ("response_already_emitted" if emitted else
-                                           "attempt_limit" if attempt == MAX_MODEL_ATTEMPTS else "turn_budget")
+                                           "attempt_limit" if attempt == max_attempts else "turn_budget")
                         raise
                 retry["status"] = "waiting"
                 try:

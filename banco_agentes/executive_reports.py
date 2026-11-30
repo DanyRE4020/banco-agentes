@@ -17,7 +17,7 @@ from .catalog import normalize
 from .charts import chart_for_results
 from .documents import gemini_document_schema
 from .presentation import decimal_text, metric_text, month_text, result_table, result_text, source_entry
-from .providers import create_model, local_structured, model_settings
+from .providers import ModelCallError, create_model, local_structured, model_settings
 from .semantics import PRODUCTS
 from .variation import balance_evolution, rate_chart, variation_report, variation_text
 
@@ -533,6 +533,10 @@ async def compose(question, scope, trace):
         except ValueError:
             trace.record("report_draft_rejected", "redactor_reporte")
             return (), (), "La selección del informe no pudo verificarse. " + CLARIFY
+    except ModelCallError as error:
+        if getattr(error, "code", None) != 429:
+            raise
+        return (), (), "El redactor alcanzó el límite temporal de Gemini. Intenta generar el PDF en un momento."
     finally:
         client = getattr(model, "__dict__", {}).get("api_client")
         if client is not None:
