@@ -200,6 +200,8 @@ class EmpChatTests(unittest.TestCase):
                 self.assertIn("5,000", self.ask(self.author, cid, COUNT)["answer"])
                 endpoints = self.ask(self.author, cid, CUTS)
                 self.assertEqual(len(endpoints["tables"][0]["rows"]), 6)
+                self.assertIn("en los cierres de enero de 2026 y junio de 2026", endpoints["answer"])
+                self.assertNotIn("mayor", endpoints["answer"])
                 response = self.ask(self.author, cid, question)
                 self.assertIn("TDC fue el producto que más creció, con 12.37%", response["answer"])
                 chart, = response["charts"]

@@ -96,6 +96,14 @@ class ExecutiveReportTests(unittest.TestCase):
                                  "La revisión continúa con el saldo por producto."],
                       conclusion="El alcance queda delimitado por las consultas seleccionadas.")
         self.assertEqual(verified_draft(draft, (COUNT, BALANCES))[1].split(". ")[-1], "El catálogo contiene 5.000 clientes.")
+        unsupported_status = draft.model_copy(update={
+            "resumen": "El informe reúne clientes activos.",
+            "hallazgos": ["El servidor registra clientes activos.", draft.hallazgos[1]],
+            "conclusion": "Los clientes permanecen activos.",
+        })
+        summary, finding, _, closing = verified_draft(unsupported_status, (COUNT, BALANCES))
+        self.assertEqual(finding, "El catálogo contiene 5.000 clientes.")
+        self.assertNotIn("activos", summary + closing)
         for text in ("Se analizaron 900 clientes.", "Se analizaron tres millones de clientes.",
                      "Los saldos crecieron debido a nueva captación.",
                      "La revisión utiliza {una fuente}.", ""):

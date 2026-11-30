@@ -199,6 +199,8 @@ def result_text(result, *, number=decimal_text):
             conclusion = f"Se registran {value} {METRICS[metric]} {scope}."
         else:
             conclusion = f"El {metric_text(plan, metric)} {scope} es {value}."
+    elif plan["conjunto"] == "saldos" and metric == "total" and plan.get("productos"):
+        conclusion = f"Saldo total {scope}."
     else:
         measurable = [row for row in rows if row.get("valor") is not None]
         if measurable:

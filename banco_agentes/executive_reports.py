@@ -49,6 +49,9 @@ UNSUPPORTED_PROSE = re.compile(
     r"\b(?:debido a|a causa de|gracias a|se debe a|provoc\w+|"
     r"caus[ao]ron|deton\w+|origin\w+|impuls\w+)\b", re.I
 )
+CUSTOMER_ACTIVITY = re.compile(
+    r"\bclientes?\s+(?:(?:est[aá]n?|siguen?|permanecen?)\s+)?(?:in)?activ[oa]s?\b", re.I
+)
 MONTH_NAMES = ("enero", "febrero", "marzo", "abril", "mayo", "junio",
                "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")
 PDF_COMMAND = re.compile(
@@ -432,11 +435,15 @@ def verified_draft(draft, analyses):
     for paragraph in paragraphs:
         if not 15 <= len(paragraph) <= 900 or UNSUPPORTED_PROSE.search(paragraph):
             raise ValueError("La redacción introdujo cifras o atribuciones sin respaldo.")
-    findings = [f"{prose.rstrip(' .')}. {analysis.fact}"
+    # El conteo del catálogo no acredita actividad. Se conserva el hecho calculado.
+    findings = [analysis.fact if CUSTOMER_ACTIVITY.search(prose) else f"{prose.rstrip(' .')}. {analysis.fact}"
                 for prose, analysis in zip(paragraphs[1:-1], analyses, strict=True)]
     changes = dict.fromkeys(a.observation for a in analyses if a.topic == "evolucion" and a.observation)
-    conclusion = " ".join([paragraphs[-1], *changes])
-    return [paragraphs[0], *findings, conclusion]
+    summary = ("El informe reúne los resultados verificados." if CUSTOMER_ACTIVITY.search(paragraphs[0])
+               else paragraphs[0])
+    closing = ("Las conclusiones se limitan al alcance de las consultas." if CUSTOMER_ACTIVITY.search(paragraphs[-1])
+               else paragraphs[-1])
+    return [summary, *findings, " ".join([closing, *changes])]
 
 
 class ReportCoverageError(ValueError):
@@ -490,7 +497,8 @@ async def compose(question, scope, trace):
         "En ambos casos deja secciones vacías y explica qué falta o qué aclaración se necesita. "
         "Si generas, escribe un resumen, un hallazgo por sección y una conclusión. Deja las magnitudes, "
         "comparaciones concretas y referencias al servidor. Evita cifras, causas, recomendaciones "
-        "y afirmaciones de cobertura. Escribe hasta quince palabras por párrafo."
+        "y afirmaciones de cobertura. El tamaño del catálogo cuenta registros de clientes. "
+        "Su actividad queda fuera de ese análisis. Escribe hasta quince palabras por párrafo."
     )
     evidence = [{"analisis": key, "ids": list(a.ids), "tema": REPORT_SUBJECTS[a.topic], "titulo": a.title,
                  "productos": sorted(a.products), "periodos": list(a.periods), "turno": a.turn,
