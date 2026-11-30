@@ -319,6 +319,21 @@ class Turn:
         self.trace.records.append({"event": "agent_started", "agent": "data_graph", "execution": "direct_tool"})
         self.trace.records.append({"event": "graph_input", "agent": "data_graph", "result_ids": resultados,
                               "results": [compact_result(item) for item in candidates]})
+        if self.evolution:
+            chart = self.evolution["chart"]
+            missing = self.evolution["missing"]
+            ids = self.evolution["rates"]["result_ids"]
+            if (chart or missing) and set(resultados) <= set(ids):
+                _, issue = self.chart_inputs(ids)
+                if issue:
+                    return issue
+                if missing:
+                    return {"status": "partial", "result_ids": ids, "meses_faltantes": missing,
+                            "message": "Completa los cortes faltantes y vuelve a analizar la evolución."}
+                self.trace.records.append({"event": "graph_evolution_reused", "agent": "data_graph",
+                                           "result_ids": ids, "requested_ids": resultados, "sql_executed": False})
+                return {"status": "chart", "result_ids": ids, "title": chart["title"],
+                        "type": chart["type"], "source": chart["source"]}
         prepared = self.prepare_chart(candidates, tipo)
         if prepared["status"] == "chart":
             self.evolution = None

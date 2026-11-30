@@ -77,10 +77,17 @@ class EmpModel(WorkflowModel):
         elif question == FOREIGN:
             assert reply.response["reason"] == "result_unavailable"
             part = self.final("prosa", [])
+        elif reply.name == "analizar_evolucion_saldos" and "esos saldos" in question:
+            part = self.call("preparar_grafica", resultados=[reply.response["result_ids"][-1]], tipo="linea")
         elif reply.response["status"] == "partial":
-            assert reply.response["crecimiento"]["TDC"] == "12.37"
+            if reply.name == "analizar_evolucion_saldos":
+                assert reply.response["crecimiento"]["TDC"] == "12.37"
             missing = {cut for months in reply.response["meses_faltantes"].values() for cut in months}
             part = self.call("consultar_saldos_por_corte", productos=list(PRODUCTS), meses=sorted(missing))
+        elif reply.name == "preparar_grafica":
+            assert reply.response["status"] == "chart"
+            assert reply.response["result_ids"] == ["R2", "R3"]
+            part = self.final("grafica", ["R3"], "linea")
         else:
             assert reply.response["serie_preparada"] is True
             part = self.final("grafica", reply.response["result_ids"], "linea")
@@ -204,6 +211,10 @@ class EmpChatTests(unittest.TestCase):
                 sql, = [event for event in events if event["event"] == "validated_plan"]
                 self.assertEqual(sql["plan"]["periodos"], [202602, 202603, 202604, 202605])
                 self.assertEqual([r["result_ids"] for r in events if r["event"] == "graph_results_reused"], [["R2"]])
+                if "esos saldos" in question:
+                    reused, = [r for r in events if r["event"] == "graph_evolution_reused"]
+                    self.assertEqual(reused["requested_ids"], ["R3"])
+                    self.assertEqual(reused["result_ids"], ["R2", "R3"])
                 query_count, writer_count = self.query.call_count, len(self.calls)
                 report = self.ask(self.author, cid, PDF)
                 self.assertEqual(self.query.call_count, query_count)

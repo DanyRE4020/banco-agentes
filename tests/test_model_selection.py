@@ -29,6 +29,8 @@ class ModelSelectionTests(unittest.TestCase):
                     direct = {"preparar_grafica", "explicar_politica_sesion"}
                     if identity.profile == "Cliente":
                         direct.update({"proyectar_saldos_propios", "agrupar_compras_propias"})
+                    else:
+                        direct.update({"consultar_saldos_por_corte", "analizar_evolucion_saldos"})
                     self.assertEqual({tool.name for tool in hub.tools} - expected, direct)
                     for tool in spokes:
                         self.assertEqual(tool.agent.model.model, spokes_model, tool.agent.name)

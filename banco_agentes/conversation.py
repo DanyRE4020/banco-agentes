@@ -149,6 +149,10 @@ def presentation_results(turn):
             if result_id not in current_ids and (inventory := turn.verified_inventory(result_id)):
                 results.append(inventory)
     requested = set(explicit_ids) or chart_ids
+    if turn.evolution:
+        evolution_ids = set(turn.evolution["rates"]["result_ids"])
+        if requested <= evolution_ids:
+            requested = evolution_ids
     selected = [r for r in results if r["id"] in requested]
     if selected or client_selection:
         results = selected
