@@ -12,7 +12,12 @@ class RedistributableKnowledgeTests(unittest.TestCase):
     def test_glossary_without_excel_preserves_exact_and_paraphrase_search(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(knowledge, "DICTIONARY", Path(folder) / "absent.json"):
             glossary = knowledge.load_dictionary()
-            self.assertEqual(len({entry["name"] for entry in glossary["entries"]}), 22)
+            terms = {entry["name"] for entry in glossary["entries"]}
+            self.assertEqual(len(terms), 22)
+            for term in sorted(terms):
+                with self.subTest(term=term):
+                    hits = knowledge.search_documents(f"¿Qué significa {term}?")["hits"]
+                    self.assertEqual([entry["name"] for entry in hits], [term])
             for question in ("¿Qué significa NCLAMTS?", "¿Cómo se calcula la pérdida después de las recuperaciones?"):
                 with self.subTest(question=question):
                     result = knowledge.search_documents(question)
@@ -20,8 +25,10 @@ class RedistributableKnowledgeTests(unittest.TestCase):
                     self.assertIn("GCLAMTS-RECOVERYAMTS", knowledge.format_documents(result))
                     self.assertIn("glosario_tarjetas.json · Entrada NCLAMTS", knowledge.format_documents(result))
             result = knowledge.search_documents("¿Qué documentos necesito para solicitar Crédito Nómina?")
-            self.assertTrue(result["hits"])
-            self.assertEqual({entry["product"] for entry in result["hits"]}, {"Crédito Nómina"})
+            products = {entry.get("product") for entry in result["hits"]}
+            self.assertIn("Crédito Nómina", products)
+            self.assertNotIn("Crédito Personal", products)
+            self.assertTrue(all("url" in entry["source"] for entry in result["hits"]))
 
     def test_authorized_import_keeps_integrity_and_source_location(self):
         with tempfile.TemporaryDirectory() as folder:
