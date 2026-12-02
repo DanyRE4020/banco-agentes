@@ -50,3 +50,13 @@ evaluation-results-*.json
 !fixtures/reports/
 !fixtures/reports/reporte-ejecutivo-15.jsonl
 !fixtures/reports/reporte-ejecutivo-23.jsonl
+
+# Archivos de trabajo de instalaciones y evaluaciones locales
+*.sqlite
+*.sqlite3
+*.db
+*.local.json
+verification-*.png
+verification-*.html
+.pytest_cache/
+.venv-*/
