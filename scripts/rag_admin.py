@@ -21,7 +21,8 @@ def docker(*args, data=None):
 
 
 def container():
-    result = docker("compose", "--env-file", ".env.postgres", "ps", "-q", "postgres").decode().strip()
+    env_file = os.getenv("BANCO_COMPOSE_ENV_FILE", ".env.postgres")
+    result = docker("compose", "--env-file", env_file, "ps", "-q", "postgres").decode().strip()
     if not result:
         raise RuntimeError("postgres_container_missing")
     return result

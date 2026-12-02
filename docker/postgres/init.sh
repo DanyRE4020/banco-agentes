@@ -24,6 +24,12 @@ psql -X -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
 psql -X -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
   -f /project/postgres/client_access.sql
 
+# Instalaciones anteriores pueden configurar la contraseña con \password.
+if [[ -n "${BANCO_CLIENT_DB_PASSWORD:-}" ]]; then
+  psql -X -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+    -v client_password="$BANCO_CLIENT_DB_PASSWORD" -f /project/postgres/client_login.sql
+fi
+
 # Durante init el servidor solo escucha por socket Unix. La verificaciÃ³n
 # posterior usa TCP y contraseÃ±a para comprobar autenticaciÃ³n real.
 PGUSER="$APP_DB_USER" PGDATABASE="$POSTGRES_DB" \
