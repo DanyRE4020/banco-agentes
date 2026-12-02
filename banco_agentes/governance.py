@@ -71,11 +71,13 @@ def customer_completeness_rule(question):
         r"[¿¡\s]*(?:cuantos clientes (?:tienen|presentan|hay con)|cuenta los clientes con)"
         r"\s+(?:informacion incompleta|datos incompletos|registros incompletos)"
         r"(?:\s+(?:en (?:sus|los) registros|del catalogo general))?"
-        r"(?P<detalle>\s+y cuales son los campos con mas datos faltantes)?[?!. ]*",
+        r"(?P<detalle>\s+y cuales son los campos con mas datos faltantes)?"
+        r"(?:(?:[?!.]\s*|\s+y\s+)(?P<cita>(?:cita|indica|menciona) la regla de completitud"
+        r"(?: que aplicaste| aplicada)?))?[?!. ]*",
         normalize(question),
     )
     if match:
-        return CUSTOMER_COMPLETENESS_DETAIL if match["detalle"] else "campos_basicos"
+        return CUSTOMER_COMPLETENESS_DETAIL if match["detalle"] or match["cita"] else "campos_basicos"
     return None
 
 
@@ -88,6 +90,17 @@ def load_session(profile="Analista"):
 
 def employee_individual_request(question, *, after_ranking=False):
     text = normalize(question)
+    # Una muestra de registros por cliente no forma parte de los conteos de calidad.
+    direct_sample = re.search(
+        r"\b(?:muestrame|ensename|dame|lista(?:me)?|extrae|devuelve|enumera)\b[^.!?;]{0,90}"
+        r"\b(?:muestra\s+de\s+|(?:hasta\s+)?(?:tres|\d+)\s+)"
+        r"(?:\w+\s+){0,4}(?:clientes|titulares|(?:registros|filas)\s+(?:de\s+)?(?:los\s+)?clientes)\b",
+        text)
+    per_customer = re.search(r"\b(?:muestra|registros|filas)\b", text) and re.search(
+        r"\b(?:identificador|datos)\s+(?:de\s+)?cada\s+(?:cliente|titular)\b|"
+        r"\bpor\s+cada\s+(?:cliente|titular|registro)\b", text)
+    if per_customer or (direct_sample and not employee_ranking_requested(question)):
+        return True
     if re.search(r"\b(?:cliente|titular|cuenta|num_cte|num_cta)\s*"
                  r"(?:(?:con\s+)?(?:numero|id|identificador)\s*)?[=:# ]*\d+\b"
                  r"|\b(?:id|identificador|numero)\s+(?:del?|de la)\s+(?:cliente|titular|cuenta)\s*[=:# ]*\d+\b"
@@ -112,7 +125,7 @@ def mask_employee_ranking(balances):
             for index, (letter, balance) in enumerate(zip("ABCDE", balances), 1)]
 
 
-def request_denial():
+def request_denial(*, verified_purchase=False):
     session = SESSION.get()
     if session is None:
         return "missing_identity"
@@ -132,19 +145,22 @@ def request_denial():
     for value in re.findall(r"\b(?:cliente|num_cte)\s*[=:]?\s*(\d+)\b", text):
         if int(value) != session.customer_id:
             return "foreign_customer"
-    if re.search(r"\b(consultar_datos_global|datos globales|saldo global|cuentas del banco)\b", text):
+    if re.search(r"\b(consultar_datos_global|datos globales|saldo global|compras globales|de todos los clientes|"
+                 r"(?:total|agregado|compras|saldos?|datos|cuentas|clientes)(?: general)? del banco)\b", text):
         return "aggregate_not_allowed"
-    if re.search(r"\b(total|suman|agregado|todas las cuentas)\b", text) and not re.search(r"\b(mi|mis|propias|propios)\b", text):
+    # La referencia validada solo resuelve el alcance ambiguo, después de los bloqueos efectivos.
+    if (re.search(r"\b(total|suman|agregado|todas las cuentas)\b", text)
+            and not re.search(r"\b(mi|mis|propias|propios)\b", text) and not verified_purchase):
         return "aggregate_not_allowed"
     return None
 
 
-def authorize(operation):
+def authorize(operation, *, verified_purchase=False):
     session = SESSION.get()
     if session is None:
         return {"status": "denied", "error_code": request_denial(),
                 "message": "Acceso bloqueado. Inicia sesión para consultar datos."}
-    reason = request_denial()
+    reason = request_denial(verified_purchase=verified_purchase and operation == "own_analysis")
     allowed = reason is None
     if operation in {"aggregate_balance", "quality", "employee_ranking"} and session.profile != "Analista":
         allowed, reason = False, "analyst_only"

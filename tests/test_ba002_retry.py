@@ -75,9 +75,10 @@ class QuotaDetailsTests(unittest.TestCase):
 
 
 class RetryTests(unittest.IsolatedAsyncioTestCase):
-    async def exercise(self, failures, *, delay="0.001s", remaining=None, code=429, emit_first=False):
+    async def exercise(self, failures, *, delay="0.001s", remaining=None, code=429, emit_first=False,
+                       agent_name="orquestador"):
         trace = observed()
-        model = MeteredGemini(agent_name="orquestador", trace=trace, api_key=CANARY, timeout=3)
+        model = MeteredGemini(agent_name=agent_name, trace=trace, api_key=CANARY, timeout=3)
         calls, output = [], []
         response = LlmResponse(content=types.Content(role="model", parts=[types.Part(text="Respuesta simulada")]))
         async def fake(self, request, stream=False):
@@ -116,6 +117,14 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(calls), 3)
         self.assertEqual(error.code, 429)
         self.assertEqual(output, [])
+        self.assertEqual(trace[-1]["reason"], "attempt_limit")
+
+    async def test_report_writer_stops_after_one_attempt(self):
+        with patch("banco_agentes.providers.asyncio.sleep", new_callable=AsyncMock) as sleep:
+            calls, output, error, trace = await self.exercise(1, agent_name="redactor_reporte")
+        sleep.assert_not_awaited()
+        self.assertEqual((len(calls), output, error.code), (1, [], 429))
+        self.assertEqual(trace[-1]["status"], "skipped")
         self.assertEqual(trace[-1]["reason"], "attempt_limit")
 
     async def test_provider_wait_larger_than_remaining_time_is_not_shortened(self):

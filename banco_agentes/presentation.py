@@ -15,7 +15,7 @@ COLUMNS = {"mes": "Mes", "producto": "Producto", "persona": "Tipo de persona",
            "segmento": "Segmento", "movimiento": "Movimiento", "valor": "Resultado",
            "desde": "Desde", "hasta": "Hasta", "frecuencia": "Frecuencia",
            "apertura": "Apertura media", "cierre": "Cierre medio"}
-METRICS = {"total": "saldo total", "promedio": "saldo medio", "minimo": "saldo mínimo",
+METRICS = {"total": "saldo total", "saldo_a_favor": "saldo a favor", "promedio": "saldo medio", "minimo": "saldo mínimo",
            "maximo": "saldo máximo", "mediana": "mediana del saldo",
            "desviacion": "desviación estándar muestral del saldo",
            "neto": "efecto neto de los movimientos",
@@ -79,7 +79,8 @@ def purchase_period_label(plan, group, value):
 
 
 def scope_text(plan):
-    scope = f"de {plan['producto']}" if plan.get("producto") else "del conjunto consultado"
+    products = plan.get("productos") or ([plan["producto"]] if plan.get("producto") else [])
+    scope = f"de {', '.join(products)}" if products else "del conjunto consultado"
     if plan.get("persona") in {"PF", "PM"}:
         scope += " para personas " + ("físicas" if plan["persona"] == "PF" else "morales")
     if plan.get("segmento"):
@@ -94,6 +95,9 @@ def period_text(plan):
     if not start:
         return "en el catálogo disponible"
     if start != end:
+        cuts = plan.get("periodos", ())
+        if cuts and len(cuts) != int(end[-2:]) - int(start[-2:]) + 1:
+            return "en los cierres de " + " y ".join(month_text(f"{value // 100}-{value % 100:02d}") for value in cuts)
         return f"entre {month_text(start)} y {month_text(end)}"
     if plan["conjunto"] == "saldos":
         return f"al cierre de {month_text(start)}"
@@ -195,6 +199,8 @@ def result_text(result, *, number=decimal_text):
             conclusion = f"Se registran {value} {METRICS[metric]} {scope}."
         else:
             conclusion = f"El {metric_text(plan, metric)} {scope} es {value}."
+    elif plan["conjunto"] == "saldos" and metric == "total" and plan.get("productos"):
+        conclusion = f"Saldo total {scope}."
     else:
         measurable = [row for row in rows if row.get("valor") is not None]
         if measurable:

@@ -26,24 +26,34 @@ def balance_rows(result):
     return rows
 
 
-def signature(result, *, balances=False):
+def balance_cuts(plan):
+    if plan.get("periodos"):
+        return [f"{value // 100}-{value % 100:02d}" for value in plan["periodos"]]
+    start, end = (date.fromisoformat(plan[key] + "-01") for key in ("desde", "hasta"))
+    cuts = []
+    while start <= end:
+        cuts.append(start.strftime("%Y-%m"))
+        start = date(start.year + (start.month == 12), start.month % 12 + 1, 1)
+    return cuts
+
+
+def signature(result, *, balances=False, period=True):
     plan = result["plan"]
     groups = () if balances else tuple(plan["agrupar"])
     filters = tuple(plan.get(key) for key in (
-        "metrica", "base", "conjunto", "campo", "desde", "hasta", "persona", "segmento", "codigo", "alcance"
+        "metrica", "base", "conjunto", "campo", "persona", "segmento", "codigo", "alcance"
     ))
-    return filters + (groups, result["units"], result["table"], result["scope"])
+    if period:
+        filters += (tuple(balance_cuts(plan)) if balances else (plan.get("desde"), plan.get("hasta")),)
+    return filters + (groups, result["units"], result["table"], result["scope"],
+                      result.get("inventory_balance_metric") == "saldo_a_favor")
 
 
 def balance_chart(results, rows, kind, *, require_value=True):
     if len({signature(result, balances=True) for result in results}) != 1:
         raise ValueError("Los resultados de saldos deben tener métrica, período, unidad, filtros y alcance compatibles.")
     plan = results[0]["plan"]
-    start, end = (date.fromisoformat(plan[key] + "-01") for key in ("desde", "hasta"))
-    cuts = []
-    while start <= end:
-        cuts.append(start.strftime("%Y-%m"))
-        start = date(start.year + (start.month == 12), start.month % 12 + 1, 1)
+    cuts = balance_cuts(plan)
     kind = ("linea" if len(cuts) > 1 else "barras") if kind == "auto" else kind
     if kind == "linea" and len(cuts) < 2:
         raise ValueError("Una línea requiere al menos dos cortes.")
@@ -59,7 +69,7 @@ def balance_chart(results, rows, kind, *, require_value=True):
         if status == "partial" and (
                 any(note.startswith("Primeras ") for note in notes)
                 or not (any(r["valor"] is None for r in block)
-                        or any(note.startswith(("Cortes sin filas:", "Hay importes faltantes")) for note in notes))):
+                        or any(note.startswith(("Cortes sin filas:", "Saldos sin filas:", "Hay importes faltantes")) for note in notes))):
             raise ValueError("La gráfica no puede usar un resultado truncado o sin cobertura conocida.")
         for row in block:
             product, month, value = row["producto"], row["mes"], row["valor"]
@@ -83,12 +93,19 @@ def balance_chart(results, rows, kind, *, require_value=True):
                            "result_ids": [key for _, key in values]})
     citations = list(dict.fromkeys(source for r in results for source in r["sources"]))
     purchases = is_purchase_plan(plan)
-    return {"type": kind, "title": "Compras de TDC por mes" if purchases else f"{plan['metrica'].capitalize()} de saldos",
-            "x_label": "Mes", "y_label": "Importe de compras" if purchases else plan["metrica"].capitalize(),
+    metric = plan["metrica"]
+    title = f"{metric.capitalize()} de saldos"
+    y_label = metric.capitalize()
+    if purchases:
+        title, y_label = "Compras de TDC por mes", "Importe de compras"
+    elif results[0].get("inventory_balance_metric") == "saldo_a_favor":
+        metric = "saldo_a_favor"
+        title = y_label = "Saldo a favor"
+    return {"type": kind, "title": title, "x_label": "Mes", "y_label": y_label,
             "period": cuts[0] if len(cuts) == 1 else f"{cuts[0]} a {cuts[-1]}",
             "units": results[0]["units"], "source": results[0]["table"], "citations": citations,
             "points": points, "series": series, "schema_version": 2,
-            "result_ids": [r["id"] for r in results], "metric": plan["metrica"]}
+            "result_ids": [r["id"] for r in results], "metric": metric}
 
 
 def chart_for_results(results, kind="auto"):

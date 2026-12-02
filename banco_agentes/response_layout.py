@@ -280,9 +280,16 @@ def make_layout(turn, results, question):
     charts = [chart for chart in charts if set(chart.get("result_ids", [])) == selected_ids]
     requested_format = explicit_format(question)
     mode=requested_format or choice.formato
+    evolution = getattr(turn, "evolution", None)
+    rates = evolution["rates"] if evolution and set(evolution["rates"]["result_ids"]) == selected_ids else None
     variation = getattr(turn, "variation", None)
-    if variation and requested_format not in {"tabla", "frase", "prosa"}:
+    if rates:
+        mode = requested_format or ("grafica" if charts else "tabla")
+    elif variation and requested_format not in {"tabla", "frase", "prosa"}:
         mode = "grafica" if variation.plot else "prosa"
+    elif not requested_format and len(results) == 1 and results[0]["plan"].get("productos"):
+        mode = "tabla"
+        objective = intent(question, PresentationChoice())
     requested=mode
     if mode=="auto":
         mode="grafica" if charts else "tabla" if sum(len(r["rows"]) for r in results)>1 else "frase" if results else "prosa"
@@ -304,7 +311,16 @@ def make_layout(turn, results, question):
                          None) if mode == "grafica" else None
     explicit_extreme = intent(question, PresentationChoice())
     rate_table = None
-    if variation:
+    if rates:
+        turn.variation_scope = {"result_ids": rates["result_ids"], "rate_mode": "periodo"}
+        if mode not in {"frase", "prosa"}:
+            rate_table = variation_table(rates)
+        conclusion = variation_text(rates, False, show_max=True, chat=True, with_table=rate_table is not None)
+        missing = evolution["missing"]
+        if missing:
+            details = [f"{product}: {', '.join(map(month_text, months))}" for product, months in missing.items()]
+            notes.append("Faltan saldos verificados para la gráfica mensual. " + ". ".join(details) + ".")
+    elif variation:
         try:
             if balance_chart and balance_chart.get("rate_mode") and not variation.calculation:
                 rates = balance_chart
@@ -355,7 +371,9 @@ def make_layout(turn, results, question):
         if re.search(pattern,question,re.I):
             kind=value
             break
-    if variation:
+    if evolution and rates:
+        kind = charts[0]["type"] if charts else "auto"
+    elif variation:
         kind = variation.graph_kind
         if mode == "grafica" and variation.mode == "periodo" and variation.kind == "linea":
             notes.append("El crecimiento del periodo da una tasa por producto y se muestra en barras.")
@@ -368,7 +386,7 @@ def make_layout(turn, results, question):
         charts=[]
     tables=[]
     comparison = None
-    if objective == "comparar" and not variation and requested_format not in {"frase", "prosa"}:
+    if objective == "comparar" and not variation and not rates and requested_format not in {"frase", "prosa"}:
         comparison = product_comparison_table(points)
     if rate_table or comparison:
         tables = [rate_table or comparison]

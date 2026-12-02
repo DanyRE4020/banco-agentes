@@ -49,6 +49,34 @@ def month(value, minimum):
     return number
 
 
+def balance_months(period="", months=None):
+    """Selecciona cortes explícitos o expande un intervalo, según los argumentos."""
+    if months is not None:
+        if period or not isinstance(months, list) or not 1 <= len(months) <= 6:
+            raise ValueError("Envía una lista de meses únicos o un intervalo continuo.")
+        if any(not isinstance(value, str) or not re.fullmatch(r"2026-0[1-6]", value) for value in months):
+            raise ValueError("Los cortes deben ser meses disponibles con formato AAAA-MM.")
+        numbers = sorted(month(value, 1) for value in months)
+        if len(set(numbers)) != len(numbers):
+            raise ValueError("No repitas meses en los cortes solicitados.")
+        return tuple(202600 + value for value in numbers)
+
+    start_text, _, end_text = period.partition("/")
+    start = month(start_text, 1)
+    end = month(end_text or start_text, 1)
+    if end < start:
+        raise ValueError("El fin debe ser igual o posterior al inicio.")
+    return tuple(range(202600 + start, 202601 + end))
+
+
+def balance_products(products):
+    if (not isinstance(products, list) or not 1 <= len(products) <= len(PRODUCTS)
+            or any(not isinstance(product, str) or product not in PRODUCTS for product in products)
+            or len(set(products)) != len(products)):
+        raise ValueError("Indica productos distintos del catálogo.")
+    return sorted(products)
+
+
 def normalized_plan(plan, quality=False):
     plan = dict(plan)
     for key in ("desde", "hasta", "producto", "persona", "segmento", "agrupar", "campo"):
@@ -86,6 +114,14 @@ def normalized_plan(plan, quality=False):
     plan["agrupar"] = groups
     if plan["producto"] and plan["producto"] not in PRODUCTS:
         raise ValueError("Producto desconocido. Usa AHORRO, CHEQUES, TDC o C_PERSONAL.")
+    if "productos" in plan or "meses" in plan:
+        if (quality or plan["conjunto"] != "saldos" or plan["alcance"] != "global"
+                or kind != "total" or set(groups) != {"mes", "producto"}):
+            raise ValueError("La selección de cortes y productos requiere saldos totales por mes y producto.")
+        if "productos" in plan:
+            if plan["producto"]:
+                raise ValueError("Selecciona un producto o una lista de productos.")
+            plan["productos"] = balance_products(plan["productos"])
     if plan["persona"] not in {"", "PF", "PM"} or plan["segmento"] not in ("", *SEGMENTS):
         raise ValueError("Persona o segmento fuera del catálogo.")
     if plan["codigo"] and (plan["conjunto"] != "movimientos" or plan["codigo"] not in {100, 200, 300, 400, 450}):
@@ -94,12 +130,16 @@ def normalized_plan(plan, quality=False):
         raise ValueError("La dimensión movimiento solo existe en movimientos.")
     if dataset.month_column:
         minimum = 2 if plan["conjunto"] == "movimientos" else 1
-        start = month(plan["desde"], minimum)
-        end = month(plan["hasta"] or plan["desde"], minimum)
-        if end < start:
-            raise ValueError("El fin debe ser igual o posterior al inicio.")
+        if "meses" in plan:
+            plan["periodos"] = balance_months(plan["desde"] or plan["hasta"], plan.pop("meses"))
+            start, end = (plan["periodos"][index] % 100 for index in (0, -1))
+        else:
+            start = month(plan["desde"], minimum)
+            end = month(plan["hasta"] or plan["desde"], minimum)
+            if end < start:
+                raise ValueError("El fin debe ser igual o posterior al inicio.")
+            plan["periodos"] = tuple(range(202600 + start, 202601 + end))
         plan["desde"], plan["hasta"] = f"2026-{start:02d}", f"2026-{end:02d}"
-        plan["periodos"] = tuple(range(202600 + start, 202601 + end))
         if kind == "variacion" and (end != start + 1 or groups not in {(), ("mes",)}):
             raise ValueError("La variación requiere dos meses consecutivos y una sola serie.")
         if kind == "variacion":
@@ -167,6 +207,9 @@ def base_query(plan):
         if value:
             where.append(f"{column} = %s")
             params.append(value)
+    if plan.get("productos"):
+        where.append("f.cve_producto = ANY(%s)")
+        params.append(plan["productos"])
     if dataset.month_column:
         if plan["conjunto"] == "saldos":
             cuts = [m * 100 + calendar.monthrange(m // 100, m % 100)[1] for m in plan["periodos"]]
@@ -305,11 +348,12 @@ def quality_query(plan, params):
             "Regla propuesta de consistencia referencial: cada hecho debe tener cliente y producto en las dimensiones.")
 
 
-def execute_plan(raw, *, quality=False):
+def execute_plan(raw, *, quality=False, verified_purchase=False):
     started = time.perf_counter()
     scope = raw.get("alcance")
     operation = "quality" if quality else "own_analysis" if scope == "propio" else "aggregate_balance"
-    denial = authorize(operation)
+    verified_purchase = verified_purchase and not quality and is_purchase_plan(raw)
+    denial = authorize(operation, verified_purchase=True) if verified_purchase else authorize(operation)
     if denial:
         return {**denial, "sql_executed": False}
     try:
@@ -367,6 +411,13 @@ def execute_plan(raw, *, quality=False):
         if missing and (rows or not purchases):
             status = "partial"
             notes.append("Cortes sin filas: " + ", ".join(map(str, sorted(missing))) + ".")
+    if plan.get("productos") and rows:
+        observed = {(row["producto"], row["mes"]) for row in rows}
+        missing_balances = [(product, period) for product in plan["productos"] for period in plan["periodos"]
+                            if (product, period) not in observed]
+        if missing_balances:
+            status = "partial"
+            notes.append("Saldos sin filas: " + ", ".join(f"{product} {period}" for product, period in missing_balances) + ".")
     if len(rows) > MAX_ROWS:
         status = "partial"
         notes.append(f"Primeras {MAX_ROWS} filas. Reduce filtros o dimensiones para ver el conjunto completo.")

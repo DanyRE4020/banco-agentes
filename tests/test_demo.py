@@ -31,7 +31,9 @@ class DemoTests(unittest.TestCase):
             result = search_documents(question)
             entry = result["hits"][0]
             self.assertEqual(entry["name"], "NCLAMTS")
-            self.assertEqual((entry["source"]["sheet"], entry["source"]["row"]), ("Sheet1", 16))
+            source = entry["source"]
+            self.assertTrue(source.get("section") == "Entrada NCLAMTS" or
+                            (source.get("sheet"), source.get("row")) == ("Sheet1", 16))
             self.assertIn("GCLAMTS-RECOVERYAMTS", format_documents(result))
             self.assertEqual((entry["minimum"], entry["maximum"]), ("0", "99999999999999"))
 

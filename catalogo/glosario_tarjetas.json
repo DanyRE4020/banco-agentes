@@ -1,0 +1,316 @@
+{
+  "version": "1.0",
+  "limitation": "Glosario académico de tarjetas. Contiene definiciones, sin registros de cartera. El rango de NCLAMTS es una referencia del prototipo.",
+  "entries": [
+    {
+      "id": "cards:VINTAGE",
+      "kind": "cards_dictionary",
+      "name": "VINTAGE",
+      "description": "Cohorte de originación. Agrupa cuentas abiertas durante el mismo período para comparar su evolución.",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada VINTAGE",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:STRATEGY",
+      "kind": "cards_dictionary",
+      "name": "STRATEGY",
+      "description": "Estrategia de originación o administración aplicada a un grupo de cuentas.",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada STRATEGY",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:STRATEGY_SEGMENT",
+      "kind": "cards_dictionary",
+      "name": "STRATEGY_SEGMENT",
+      "description": "Segmento al que se asignó una estrategia para analizar grupos comparables.",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada STRATEGY_SEGMENT",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:PRODUCT",
+      "kind": "cards_dictionary",
+      "name": "PRODUCT",
+      "description": "Producto de tarjeta asociado a la observación.",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada PRODUCT",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:CHANNEL",
+      "kind": "cards_dictionary",
+      "name": "CHANNEL",
+      "description": "Canal de adquisición u originación de la cuenta.",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada CHANNEL",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:AGE_TAG",
+      "kind": "cards_dictionary",
+      "name": "AGE_TAG",
+      "description": "Banda de edad usada para agrupar observaciones. Es una categoría, no una fecha de nacimiento.",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada AGE_TAG",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:SCORE_TAG",
+      "kind": "cards_dictionary",
+      "name": "SCORE_TAG",
+      "description": "Banda de puntaje usada como segmento de comparación. El catálogo no prescribe puntos de corte.",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada SCORE_TAG",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:MOB",
+      "kind": "cards_dictionary",
+      "name": "MOB",
+      "description": "Meses transcurridos desde la apertura de la cuenta (months on book).",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada MOB",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:ACCOUNTS",
+      "kind": "cards_dictionary",
+      "name": "ACCOUNTS",
+      "description": "Cantidad de cuentas incluidas en el grupo observado.",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada ACCOUNTS",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:CREDITLINESAMTS",
+      "kind": "cards_dictionary",
+      "name": "CREDITLINESAMTS",
+      "description": "Importe agregado de las líneas de crédito asignadas al grupo.",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada CREDITLINESAMTS",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:ENRACCTS",
+      "kind": "cards_dictionary",
+      "name": "ENRACCTS",
+      "description": "Conteo de cuentas que aportan al saldo de cartera al cierre del período.",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada ENRACCTS",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:OVER30ACCTS",
+      "kind": "cards_dictionary",
+      "name": "OVER30ACCTS",
+      "description": "Conteo de cuentas con mora superior a 30 días.",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada OVER30ACCTS",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:OVER30AMTS",
+      "kind": "cards_dictionary",
+      "name": "OVER30AMTS",
+      "description": "Importe de cartera de las cuentas con mora superior a 30 días.",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada OVER30AMTS",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:GCLAMTS",
+      "kind": "cards_dictionary",
+      "name": "GCLAMTS",
+      "description": "Pérdida bruta de crédito antes de descontar recuperaciones.",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada GCLAMTS",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:NCLAMTS",
+      "kind": "cards_dictionary",
+      "name": "NCLAMTS",
+      "description": "Pérdida neta de crédito después de las recuperaciones. NCLAMTS = GCLAMTS-RECOVERYAMTS.",
+      "minimum": "0",
+      "maximum": "99999999999999",
+      "rules": [
+        "NCLAMTS = GCLAMTS-RECOVERYAMTS."
+      ],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada NCLAMTS",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:RECOVERYAMTS",
+      "kind": "cards_dictionary",
+      "name": "RECOVERYAMTS",
+      "description": "Importe recuperado de pérdidas previamente reconocidas.",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada RECOVERYAMTS",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:ENRAMTS",
+      "kind": "cards_dictionary",
+      "name": "ENRAMTS",
+      "description": "Importe agregado de cartera al cierre del período.",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada ENRAMTS",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:REVENUE",
+      "kind": "cards_dictionary",
+      "name": "REVENUE",
+      "description": "Ingreso agregado atribuido a la cartera en el período de análisis.",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada REVENUE",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:EXPENSES_ACQ",
+      "kind": "cards_dictionary",
+      "name": "EXPENSES_ACQ",
+      "description": "Gastos asociados a la adquisición u originación de cuentas.",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada EXPENSES_ACQ",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:EXPENSES_ECM_VAR",
+      "kind": "cards_dictionary",
+      "name": "EXPENSES_ECM_VAR",
+      "description": "Componentes variables del gasto de administrar las cuentas existentes.",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada EXPENSES_ECM_VAR",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:EXPENSES_ECM_FIX",
+      "kind": "cards_dictionary",
+      "name": "EXPENSES_ECM_FIX",
+      "description": "Componentes fijos del gasto de administrar las cuentas existentes.",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada EXPENSES_ECM_FIX",
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "cards:EXPENSES_TOTAL",
+      "kind": "cards_dictionary",
+      "name": "EXPENSES_TOTAL",
+      "description": "Gasto total asociado a la cartera durante el período de análisis.",
+      "minimum": "No documentado",
+      "maximum": "No documentado",
+      "rules": [],
+      "source": {
+        "file": "catalogo/glosario_tarjetas.json",
+        "section": "Entrada EXPENSES_TOTAL",
+        "version": "1.0"
+      }
+    }
+  ]
+}

@@ -21,11 +21,18 @@ class ModelSelectionTests(unittest.TestCase):
                 try:
                     hub = build_general_agents(Turn(Trace(lambda _: None), {}))
                     self.assertEqual(hub.model.model, hub_model)
-                    expected = {"data_steward", "data_analytics", "data_governance", "data_graph"}
+                    expected = {"data_steward", "data_analytics"}
                     if identity.profile == "Analista":
                         expected.add("data_quality")
-                    self.assertEqual({tool.agent.name for tool in hub.tools}, expected)
-                    for tool in hub.tools:
+                    spokes = [tool for tool in hub.tools if hasattr(tool, "agent")]
+                    self.assertEqual({tool.agent.name for tool in spokes}, expected)
+                    direct = {"preparar_grafica", "explicar_politica_sesion"}
+                    if identity.profile == "Cliente":
+                        direct.update({"proyectar_saldos_propios", "agrupar_compras_propias"})
+                    else:
+                        direct.update({"consultar_saldos_por_corte", "analizar_evolucion_saldos"})
+                    self.assertEqual({tool.name for tool in hub.tools} - expected, direct)
+                    for tool in spokes:
                         self.assertEqual(tool.agent.model.model, spokes_model, tool.agent.name)
                     self.assertEqual(validate_provider(), {"provider": "gemini", "model": hub_model,
                                      "hub_model": hub_model, "spokes_model": spokes_model})

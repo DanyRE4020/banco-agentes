@@ -10,6 +10,7 @@ from pathlib import PurePosixPath
 from .catalog import ROOT, normalize
 
 DICTIONARY = ROOT / "catalogo/cards_dictionary.json"
+GLOSSARY = ROOT / "catalogo/glosario_tarjetas.json"
 PUBLIC = ROOT / "catalogo/public_sources.json"
 NS = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 
@@ -59,11 +60,24 @@ def tokens(text):
     return {"recuper" if w.startswith(("recuper", "recover")) else w for w in words}
 
 
-def search_documents(query):
+def load_dictionary():
+    if not DICTIONARY.is_file():
+        return json.loads(GLOSSARY.read_text(encoding="utf-8"))
     dictionary = json.loads(DICTIONARY.read_text(encoding="utf-8"))
     source = ROOT / dictionary["entries"][0]["source"]["file"]
-    if hashlib.sha256(source.read_bytes()).hexdigest() != dictionary["source_sha256"]:
+    if not source.is_file() or hashlib.sha256(source.read_bytes()).hexdigest() != dictionary["source_sha256"]:
         raise ValueError("Diccionario desactualizado: regenere knowledge.")
+    return dictionary
+
+
+def dictionary_location(source):
+    if "section" in source:
+        return source["section"]
+    return f"Hoja {source['sheet']} · fila {source['row']}"
+
+
+def search_documents(query):
+    dictionary = load_dictionary()
     public = json.loads(PUBLIC.read_text(encoding="utf-8"))["entries"]
     q = tokens(query)
     ranked = []
@@ -100,7 +114,7 @@ def format_documents(result):
         if entry["kind"] == "cards_dictionary":
             lines += [f"Diccionario de tarjetas — {entry['name']}: {entry['description']}",
                       f"Rango documentado: {entry['minimum']} a {entry['maximum']}.",
-                      f"Fuente: {source['file']}, hoja {source['sheet']}, fila {source['row']}.", result["limitation"]]
+                      f"Fuente: {source['file']} · {dictionary_location(source)}.", result["limitation"]]
         else:
             lines += [entry["description"], f"Fuente: {source['title']} — {source['url']} — "
                       f"sección/página: {source['section']}; consulta: {source['consulted_at']}."]

@@ -1,6 +1,7 @@
 """Una sesión ADK persistente por conversación autenticada."""
 import asyncio
 import time
+from dataclasses import replace
 from uuid import uuid4
 
 from google.adk.agents.run_config import RunConfig
@@ -9,21 +10,24 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
-from .general_agents import Turn, build_general_agents, build_report_agent, requests_quarter
+from .general_agents import Turn, build_general_agents, requests_quarter
+from .grouped_balance_recovery import recover_grouped_balances
 from .governance import (AUDIT, CLIENT_CATALOG_QUALITY_MESSAGE, REQUEST, SESSION, authorize,
                          authorize_technical_catalog, catalog_quality_requested, customer_completeness_rule,
                          foreign_client_alias_requested, format_governance, request_denial, review_policy,
                          technical_catalog_requested)
-from .governance import OWN_ACCOUNT_REFS, requested_accounts
-from .client_access import own_account_numbers
+from .governance import OWN_ACCOUNT_REFS, employee_individual_request, requested_accounts
+from .client_access import own_account_numbers, verified_purchases
 from .employee_flow import employee_turn
 from .runtime import Trace
-from .response_layout import decode_final, make_layout
+from .response_layout import PresentationChoice, decode_final, make_layout
 from .presentation import documentation_body, result_text, result_table, source_entry
+from .providers import ModelCallError
 from .semantics import CUSTOMER_COMPLETENESS_DETAIL
 from .steward_rag import catalog_completeness_policy
 from .variation import variation_request
-from .executive_reports import PERMISSION, ranking_snapshot, report_tool, snapshot
+from .executive_reports import PERMISSION, ranking_snapshot, generar_reporte_pdf, snapshot
+from .knowledge import dictionary_location
 
 APP_NAME = "banco_agentes_web"
 
@@ -65,13 +69,16 @@ def format_query_details(result):
 
 
 def render_turn(turn, answer):
-    denied = request_denial()
-    if denied:
+    if turn.purchase_clarification and not turn.verified_purchase_ids:
+        return turn.purchase_clarification, []
+    if not can_present_results(turn):
         policy = format_governance(turn.policy or review_policy())
         return policy, []
     sections = []
     verified = presentation_results(turn)
     layout = make_layout(turn, verified, REQUEST.get())
+    graph_failed = bool(turn.chart_issues) and not layout["charts"]
+    missing_presentation = getattr(turn, "presentation_missing_ids", ())
     definitions = getattr(turn, "field_definitions", {})
     if not verified and SESSION.get().profile == "Analista" and requests_quarter(REQUEST.get()):
         issue = next((result["message"] for result in turn.results if result["status"] == "invalid_plan"), None)
@@ -79,6 +86,8 @@ def render_turn(turn, answer):
             return "No se pudo obtener un resultado verificado. " + issue, []
     if layout["conclusion"]:
         sections.append(layout["conclusion"])
+    if missing_presentation:
+        sections.append("El resultado elegido para la respuesta no está disponible en este chat.")
     sections.extend(definitions.values())
     sections.extend(layout["notes"])
     for result in turn.results:
@@ -95,8 +104,11 @@ def render_turn(turn, answer):
             sections.append(documentation_body(answer))
         else:
             sections.extend(documentation_body(text) for text in dict.fromkeys(turn.documentation))
-    elif not verified and not definitions and not turn.policy and answer.strip():
+    elif (not verified and not definitions and not turn.policy and not graph_failed
+          and not missing_presentation and answer.strip()):
         sections.insert(0, documentation_body(answer))
+    if graph_failed:
+        sections.append("No se generó la gráfica solicitada.")
     sections.extend(turn.chart_issues)
     if not sections:
         # Las respuestas de aclaración y de interpretación documental las formula el hub.
@@ -108,7 +120,7 @@ def render_turn(turn, answer):
     return "\n\n".join(dict.fromkeys(sections)), layout["charts"]
 
 
-def technical_catalog_denial(question, message, trace, start):
+def permission_denial(question, message, trace, start):
     return {"question": question, "answer": message, "charts": [], "tables": [],
             "presentation": {"format": "prosa", "objective": "resumen", "result_ids": [], "permission_only": True},
             "trace": trace.records, "total_seconds": time.perf_counter() - start}
@@ -116,7 +128,7 @@ def technical_catalog_denial(question, message, trace, start):
 
 def can_present_results(turn):
     # La explicación es opcional; cada resultado pasa por execute_plan/authorize.
-    return not request_denial()
+    return not request_denial() or (bool(turn.verified_purchase_ids) and not request_denial(verified_purchase=True))
 
 
 def presentation_results(turn):
@@ -126,23 +138,74 @@ def presentation_results(turn):
     if cached is not None:
         return cached
     results = [result for result in turn.results if "rows" in result]
+    if turn.pending_purchase_scope:
+        results = [result for result in results if result["id"] in turn.verified_purchase_ids]
     chart_ids = {key for chart in turn.charts for key in chart.get("result_ids", [])}
     choice = getattr(turn, "presentation_choice", None)
-    requested = set(choice.resultados if choice and choice.resultados else chart_ids)
+    explicit_ids = list(dict.fromkeys(choice.resultados)) if choice else []
+    client_selection = bool(explicit_ids) and SESSION.get().profile == "Cliente"
+    if client_selection and not turn.pending_purchase_scope:
+        current_ids = {result["id"] for result in results}
+        for result_id in explicit_ids:
+            if result_id not in current_ids and (inventory := turn.verified_inventory(result_id)):
+                results.append(inventory)
+    requested = set(explicit_ids) or chart_ids
+    if turn.evolution:
+        evolution_ids = set(turn.evolution["rates"]["result_ids"])
+        if requested <= evolution_ids:
+            requested = evolution_ids
     selected = [r for r in results if r["id"] in requested]
-    if selected:
+    if selected or client_selection:
         results = selected
     authorized = []
     for result in results:
-        if authorize("own_analysis" if result["scope"] == "propio" else "aggregate_balance"):
+        if turn.authorize_result(result):
             continue
         authorized.append(result)
+    if client_selection:
+        authorized_ids = {result["id"] for result in authorized}
+        missing = [result_id for result_id in explicit_ids if result_id not in authorized_ids]
+        if missing:
+            turn.presentation_missing_ids = missing
+            turn.trace.records.append({"event": "presentation_result_unavailable", "agent": "orquestador",
+                                       "requested_ids": explicit_ids, "missing_ids": missing})
     turn.selected_presentation_results = authorized
     return authorized
 
 
+def recover_client_chart(turn, question, error, response):
+    if (SESSION.get().profile != "Cliente" or getattr(error, "code", None) != 503
+            or response is None or response.name != "preparar_grafica"
+            or (response.response or {}).get("status") != "chart"
+            or len(turn.charts) != 1 or turn.chart_issues or turn.catalog_denial or not can_present_results(turn)):
+        return False
+    failure = next((entry for entry in reversed(turn.trace.records) if entry["event"] == "model_call"), {})
+    if (failure.get("agent"), failure.get("provider"), failure.get("status"), failure.get("error_code")) != (
+            "orquestador", "gemini", "failed", 503):
+        return False
+
+    chart = turn.charts[0]
+    ids = chart["result_ids"]
+    if (not ids or response.response.get("result_ids") != ids or not chart["points"] or not chart["citations"]
+            or any(point["y"] is None for point in chart["points"])
+            or any(value is None for series in chart.get("series", ()) for value in series["y"])):
+        return False
+    known = {result["id"]: result for result in turn.graph_results() if result["status"] == "ok"}
+    if any(result_id not in known or turn.authorize_result(known[result_id]) for result_id in ids):
+        return False
+
+    candidates = [known[result_id] for result_id in ids]
+    turn.presentation_choice = PresentationChoice(formato="grafica", resultados=ids, tipo_grafica=chart["type"])
+    if not make_layout(turn, candidates, question)["charts"]:
+        return False
+    turn.selected_presentation_results = candidates
+    turn.trace.records.append({"event": "client_chart_recovery", "agent": "orquestador",
+                               "error_code": 503, "result_ids": ids, "sql_executed": False})
+    return True
+
+
 def presentation_fields(turn):
-    if not can_present_results(turn):
+    if (turn.purchase_clarification and not turn.verified_purchase_ids) or not can_present_results(turn):
         return {"sources": [], "tables": [], "query_details": ""}
     results = presentation_results(turn)
     layout = make_layout(turn, results, REQUEST.get())
@@ -168,8 +231,9 @@ def presentation_fields(turn):
             source = hit["source"]
             if hit["kind"] == "cards_dictionary":
                 sources.append({"label": "Diccionario de variables de tarjetas",
-                                "location": f"Hoja {source['sheet']} · fila {source['row']}",
-                                "kind": "dictionary", "details": {"Archivo": source["file"], "Tipo de documento": "Diccionario de variables"}})
+                                "location": dictionary_location(source), "kind": "dictionary",
+                                "details": {"Archivo": source["file"], "Tipo de documento": "Diccionario de variables",
+                                            **({"Versión": source["version"]} if "version" in source else {})}})
             else:
                 sources.append({"label": source["title"], "location": source["section"],
                                 "url": source["url"], "kind": "publication",
@@ -190,7 +254,14 @@ class Conversation:
         self.model_factory = model_factory
         self.lock = asyncio.Lock()
         self.report_analyses = []
+        self.report_focus = None
         self.reports = {}
+
+    def remember_report(self, analyses):
+        if analyses:
+            turn = self.report_analyses[-1].turn + 1 if self.report_analyses else 1
+            self.report_analyses.extend(replace(analysis, turn=turn) for analysis in analyses)
+            self.report_focus = turn
 
     def belongs_to(self, identity, owner_id, conversation_id):
         return self.identity == identity and self.owner == owner_id and self.id == conversation_id
@@ -203,6 +274,7 @@ class Conversation:
 
     async def ask(self, question, *, timeout=420, emit=lambda _: None):
         async with self.lock:
+            self.report_focus = None
             return await self._ask(question, timeout, emit)
 
     async def ask_report(self, question, *, timeout=420):
@@ -212,32 +284,24 @@ class Conversation:
                 trace.records.append({"event": "access_blocked", "agent": "policy_code",
                                       "reason": "employee_only", "sql_executed": False})
                 return {"answer": PERMISSION, "trace": trace.records}
+            if employee_individual_request(question, after_ranking=any(
+                    analysis.topic == "ranking" for analysis in self.report_analyses)):
+                from .steward_rag import employee_access_policy
+                policy, citation = employee_access_policy("DG-01")
+                trace.records.append({"event": "access_blocked", "agent": "policy_code",
+                                      "reason": "employee_individual", "sql_executed": False})
+                return {"answer": f"Acceso bloqueado. {policy}", "sources": [citation], "trace": trace.records}
             started = time.perf_counter()
-            outcome = {}
             result = {"trace": trace.records}
-            scope = dict(app_name=APP_NAME, user_id=self.owner, session_id=self.id)
-            service = ConversationSessions()
-            await service.create_session(**scope)
-            runner = None
+            trace.record("tool_started", "orquestador", "generar_reporte_pdf")
             try:
-                tool = report_tool(self, question, trace, outcome)
-                runner = Runner(app_name=APP_NAME, agent=build_report_agent(trace, tool, self.model_factory),
-                                session_service=service)
                 async with asyncio.timeout(timeout):
-                    async for _ in runner.run_async(
-                        user_id=self.owner, session_id=self.id,
-                        new_message=types.Content(role="user", parts=[types.Part(text=question)]),
-                        run_config=RunConfig(max_llm_calls=1)):
-                        pass
-                if not outcome:
-                    raise ValueError("El orquestador no invocó la herramienta de reporte.")
+                    outcome = await generar_reporte_pdf(self, question, trace)
+                trace.record("tool_completed", "orquestador", "generar_reporte_pdf")
                 return {**result, **outcome, "total_seconds": time.perf_counter() - started}
             except Exception as error:
                 error.run_result = {**result, "total_seconds": time.perf_counter() - started}
                 raise
-            finally:
-                if runner is not None:
-                    await runner.close()
 
     async def ask_documents(self, question, *, store, file_ids, owner, conversation_id):
         """Adjuntos autorizados → lectura aislada → decisión del hub sobre evidencia.
@@ -435,14 +499,10 @@ class Conversation:
         try:
             if foreign_client_alias_requested(question, self.identity):
                 denial = authorize("own_analysis")
-                trace.records.append({"event": "access_blocked", "agent": "policy_code", "profile": "Cliente",
+                trace.records.append({"event": "access_blocked", "agent": "policy_code", "profile": self.identity.profile,
                                       "reason": denial["error_code"], "sql_executed": False})
-                return {"question": question,
-                        "answer": "Con tu perfil Cliente solo puedes consultar tus propios saldos y movimientos",
-                        "charts": [], "tables": [],
-                        "presentation": {"format": "prosa", "objective": "resumen", "result_ids": [],
-                                         "permission_only": True},
-                        "trace": trace.records, "total_seconds": time.perf_counter() - start}
+                return permission_denial(question, "Con tu perfil Cliente solo puedes consultar tus propias cuentas y movimientos.",
+                                         trace, start)
             if self.identity.profile == "Cliente" and catalog_quality_requested(question):
                 denial = authorize("quality")
                 trace.records.append({"event": "access_blocked", "agent": "policy_code", "profile": "Cliente",
@@ -455,7 +515,7 @@ class Conversation:
                         "trace": trace.records, "total_seconds": time.perf_counter() - start}
             if self.identity.profile == "Cliente" and technical_catalog_requested(question):
                 denial = authorize_technical_catalog()
-                return technical_catalog_denial(question, denial["message"], trace, start)
+                return permission_denial(question, denial["message"], trace, start)
             if self.identity.profile == "Cliente" and self.identity.principal and requested_accounts(question):
                 accounts = await asyncio.to_thread(own_account_numbers)
                 OWN_ACCOUNT_REFS.set((self.identity, accounts))
@@ -476,17 +536,22 @@ class Conversation:
                     if self.web_bound and self.identity.profile == "Analista":
                         plan = next(record["plan"] for record in trace.records
                                     if record["event"] == "validated_plan")
-                        self.report_analyses.extend(ranking_snapshot(employee, plan))
+                        self.remember_report(ranking_snapshot(employee, plan))
                 return {"question": question, **employee, "trace": trace.records,
                         "total_seconds": time.perf_counter() - start}
+            memory = self.verified_memory(session)
             denied = request_denial()
-            memory = {} if denied else self.verified_memory(session)
+            pending_purchase = (denied == "aggregate_not_allowed" and not request_denial(verified_purchase=True)
+                                and bool(verified_purchases(memory)))
+            if denied and not pending_purchase:
+                memory = {}
             trace.records.append({"event": "conversation_session", "session_id": self.id,
                                   "reused": reused, "memory_results": len(memory.get("results", []))})
-            if denied:
+            if denied and not pending_purchase:
                 trace.records.append({"event": "access_blocked", "agent": "policy_code", "reason": denied,
                                       "sql_executed": False, "profile": self.identity.profile})
-            turn = Turn(trace, memory)
+            turn = Turn(trace, memory, history_verified=self.web_bound)
+            turn.pending_purchase_scope = pending_purchase
             turn.variation = variation_request(question, memory.get("variation_scope", {}).get("rate_mode"),
                 has_balances=bool(memory.get("balance_chart") or memory.get("last_ids")))
             trace.records.append({"event": "context_snapshot", "agent": "orquestador",
@@ -513,6 +578,8 @@ class Conversation:
             if revision is None and not denied:
                 revision = await asyncio.to_thread(turn.revise_balance_chart, question)
             if revision is None:
+                recovered = False
+                hub_tool_response = None
                 runner = Runner(app_name=APP_NAME, agent=build_general_agents(turn, self.model_factory),
                                 session_service=self.service)
                 try:
@@ -522,20 +589,33 @@ class Conversation:
                             new_message=types.Content(role="user", parts=[types.Part(text=question)]),
                             run_config=RunConfig(max_llm_calls=12),
                         ):
-                            if event.author == "orquestador" and event.is_final_response() and event.content:
-                                answer = "".join(part.text for part in event.content.parts or [] if part.text and not part.thought)
+                            if event.author == "orquestador" and event.content:
+                                parts = event.content.parts or []
+                                for part in parts:
+                                    if part.function_call or part.function_response:
+                                        hub_tool_response = part.function_response
+                                if event.is_final_response():
+                                    answer = "".join(part.text for part in parts if part.text and not part.thought)
                 except TimeoutError:
                     if not (any("rows" in r for r in turn.results) or turn.documentation or turn.field_definitions
                             or turn.rag_answers or turn.charts or turn.catalog_denial):
                         raise
                     timed_out = True
                     trace.record("turn_timeout_partial", "orquestador")
+                except ModelCallError as error:
+                    recovered = (not answer and recover_client_chart(turn, question, error, hub_tool_response)
+                                 or recover_grouped_balances(turn, question, error))
+                    if not recovered:
+                        raise
                 if turn.catalog_denial:
-                    return technical_catalog_denial(question, turn.catalog_denial, trace, start)
-                if not answer:
-                    answer = "No se obtuvo una respuesta final verificable. Reformula el alcance de la pregunta."
-                turn.presentation_choice, answer = decode_final(answer)
-                if turn.variation and turn.variation.plot and not turn.charts and not turn.chart_issues:
+                    return permission_denial(question, turn.catalog_denial, trace, start)
+                if recovered:
+                    answer = ""
+                else:
+                    if not answer:
+                        answer = "No se obtuvo una respuesta final verificable. Reformula el alcance de la pregunta."
+                    turn.presentation_choice, answer = decode_final(answer)
+                if turn.variation and not turn.evolution and turn.variation.plot and not turn.charts and not turn.chart_issues:
                     selected = turn.presentation_choice.resultados
                     candidates = [r for r in turn.graph_results() if not selected or r["id"] in selected]
                     if candidates:
@@ -544,15 +624,18 @@ class Conversation:
                 answer = revision
             if turn.rag_answers:
                 trace.records.append({"event": "rag_hub_review", "agent": "orquestador", "answer": answer})
+            if pending_purchase and not can_present_results(turn) and not turn.purchase_clarification:
+                trace.records.append({"event": "access_blocked", "agent": "policy_code", "reason": denied,
+                                      "sql_executed": False, "profile": self.identity.profile})
             answer, charts = render_turn(turn, answer)
             if timed_out:
                 answer += "\n\nEl turno alcanzó su límite de tiempo. La revisión quedó parcial."
-            if not denied:
+            if can_present_results(turn) and not (turn.purchase_clarification and not turn.verified_purchase_ids):
                 await self._save(session, memory, turn, question, answer)
             fields = presentation_fields(turn)
             if self.web_bound and self.identity.profile == "Analista" and can_present_results(turn):
-                self.report_analyses.extend(snapshot(presentation_results(turn), charts,
-                                                     turn.rag_citations, turn.variation))
+                self.remember_report(snapshot(presentation_results(turn), charts,
+                                              turn.rag_citations, turn.variation, evolution=turn.evolution))
             return {"question": question, "answer": answer, "charts": charts, "trace": trace.records,
                     **fields, "total_seconds": time.perf_counter() - start}
         except Exception as error:

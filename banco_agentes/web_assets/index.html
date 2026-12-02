@@ -70,12 +70,16 @@
           <button id="attach" type="button" aria-label="Adjuntar documentos" aria-describedby="attachment-help">
             <span aria-hidden="true">+</span>
           </button>
+          <label class="sr-only" for="model-provider">Modelo de la conversación</label>
+          <select id="model-provider" disabled aria-describedby="model-help"></select>
+          <span id="model-help" class="sr-only" aria-live="polite"></span>
           <label class="sr-only" for="question">Escribe tu pregunta</label>
           <textarea id="question" rows="1" maxlength="4000" placeholder="Escribe tu pregunta…" required></textarea>
           <button id="send" type="submit" aria-label="Enviar pregunta"><span aria-hidden="true">↑</span></button>
         </form>
         <input id="document-files" type="file" accept="application/pdf,image/png,image/jpeg" multiple hidden>
         <ul id="attachments" class="attachments" aria-label="Adjuntos seleccionados"></ul>
+        <p id="model-error" class="error" role="alert"></p>
         <p id="document-error" class="error" role="alert"></p>
         <p id="attachment-help" class="composer-note">PDF, PNG o JPG · 5 MiB por archivo · 6 archivos distintos por usuario. Los adjuntos seleccionados se envían a Gemini para su lectura. Adjunta solo documentos ficticios o de prueba.</p>
       </div>

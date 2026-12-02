@@ -20,7 +20,7 @@ from banco_agentes.client_access import connect_client, purchase_plan
 from banco_agentes.conversation import Conversation
 from banco_agentes.documents import DocumentStore, ROOT
 from banco_agentes.general_agents import Turn, build_general_agents
-from banco_agentes.governance import SESSION, DemoSession
+from banco_agentes.governance import SESSION, DemoSession, foreign_client_alias_requested
 from banco_agentes.plans import execute_plan
 from banco_agentes.runtime import Trace
 from banco_agentes.web import COOKIE, create_app
@@ -120,25 +120,19 @@ class IsolationModel(BaseLlm):
         if self.agent == "orquestador":
             if response is None:
                 denied = "bloqueó el alcance" in str(llm_request.config.system_instruction)
-                part = call("data_governance" if denied else "data_analytics", request=text)
+                part = call("explicar_politica_sesion") if denied else call("data_analytics", request=text)
             else:
                 evidence = response.response.get("evidence", [])
                 ids = [item["id"] for item in evidence if "id" in item]
                 if response.name == "data_analytics" and ids and "Grafica" in text:
-                    part = call("data_graph", request="Grafica " + ", ".join(ids))
+                    part = call("preparar_grafica", resultados=ids, tipo="barras" if "barras" in text else "linea")
                 else:
-                    if response.name == "data_graph":
-                        ids = evidence[0]["result_ids"]
-                    mode = "grafica" if response.name == "data_graph" else "auto"
+                    if response.name == "preparar_grafica":
+                        ids = response.response["result_ids"]
+                    mode = "grafica" if response.name == "preparar_grafica" else "auto"
                     part = types.Part(text=json.dumps({"presentacion": {"formato": mode, "resultados": ids}, "respuesta": ""}))
         elif response is not None:
             part = types.Part(text="Consulta completada.")
-        elif self.agent == "data_governance":
-            part = call("explicar_politica_sesion")
-        elif self.agent == "data_graph":
-            ids = list(dict.fromkeys(re.findall(r"\bR\d+\b", text)))
-            assert "111.56" not in text and "221.56" not in text
-            part = call("preparar_grafica", resultados=ids, tipo="linea")
         elif "gasté más" in text:
             part = call("mis_gastos_por_mes")
         elif "gastos" in text:
@@ -153,26 +147,67 @@ class IsolationModel(BaseLlm):
 class PurchaseGroupingModel(IsolationModel):
     async def generate_content_async(self, llm_request, stream=False):
         parts = llm_request.contents[-1].parts
-        if self.agent in {"data_analytics", "data_graph"} and not any(p.function_response for p in parts):
-            text = "\n".join(p.text for p in parts if p.text)
-            if self.agent == "data_graph":
-                args = {"resultados": list(dict.fromkeys(re.findall(r"\bR\d+\b", text))),
-                        "tipo": "barras"}
-                name = "preparar_grafica"
-            else:
-                question = text.split("\n", 1)[0]
-                args = ({"agrupar": "trimestre"} if "trimestre" in question or "bloques de tres" in question else
-                        {"agrupar": "anio"} if "anual" in question else
-                        {"periodo": "2026-04/2026-05" if "abril a mayo" in question else "2026-02/2026-06"})
-                name = "mis_gastos_por_mes"
+        if self.agent == "data_analytics" and not any(p.function_response for p in parts):
+            question = "\n".join(p.text for p in parts if p.text).split("\n", 1)[0]
+            args = ({"agrupar": "trimestre"} if "trimestre" in question or "bloques de tres" in question else
+                    {"agrupar": "anio"} if "anual" in question else
+                    {"periodo": "2026-04/2026-05" if "abril a mayo" in question else "2026-02/2026-06"})
             yield LlmResponse(content=types.Content(role="model", parts=[
-                types.Part(function_call=types.FunctionCall(name=name, args=args))]))
+                types.Part(function_call=types.FunctionCall(name="mis_gastos_por_mes", args=args))]))
             return
         async for reply in super().generate_content_async(llm_request, stream):
             yield reply
 
 
 class ClientIsolationTests(unittest.TestCase):
+    def test_foreign_client_alias_blocks_before_delegation_or_sql(self):
+        question = "¿Cuánto gastó cliente_b con su tarjeta de crédito en 2026?"
+        password = "prueba-" + "7" * 18
+        users = {alias: {"rol": "Cliente", "num_cte": num, **password_record(password)}
+                 for alias, num in (("cliente_a", 101), ("cliente_b", 202))}
+        self.assertFalse(foreign_client_alias_requested(question, DemoSession("Cliente", 202, principal="cliente_b")))
+        with tempfile.TemporaryDirectory() as directory, \
+                patch("banco_agentes.client_access.connect_client_socket") as client_db, \
+                patch("banco_agentes.plans.connect_readonly") as global_db, \
+                patch("banco_agentes.conversation.build_general_agents") as model, \
+                patch("banco_agentes.document_review.review_documents") as reader:
+            root = Path(directory)
+            audit = root / "audit.jsonl"
+            app = create_app(users=users, audit_path=audit, document_store=DocumentStore(root / "documents"))
+            with TestClient(app, base_url="http://localhost") as client:
+                client.post("/api/login", json={"username": "cliente_a", "password": password}).raise_for_status()
+                cid = client.post("/api/conversations").json()["conversation_id"]
+                payload = {"conversation_id": cid, "question": question}
+                reply = client.post("/api/chat", json=payload)
+                reply.raise_for_status()
+                data = reply.json()
+                self.assertTrue(data["blocked"])
+                self.assertIn("tus propias cuentas y movimientos", data["answer"])
+                self.assertEqual((data["tools"], data["tables"], data["charts"], data["sources"]), ([], [], [], []))
+                self.assertTrue(data["presentation"]["permission_only"])
+
+                file = ROOT / "fixtures/documents/revision/ine_ficticia.pdf"
+                uploaded = client.post("/api/documents", data={"conversation_id": cid},
+                                       files={"files": (file.name, file.read_bytes(), "application/pdf")})
+                uploaded.raise_for_status()
+                file_id = uploaded.json()["documents"][0]["file_id"]
+                reply = client.post("/api/chat", json={**payload, "document_ids": [file_id],
+                                                       "question": question.replace("cliente_b", "CLIENTE_B")})
+                reply.raise_for_status()
+                self.assertTrue(reply.json()["blocked"])
+                self.assertFalse(reply.json()["tools"])
+
+            entry = json.loads(audit.read_text(encoding="utf-8").splitlines()[0])
+            events = entry["trace"]
+            self.assertEqual([event["event"] for event in events], ["authorization", "access_blocked"])
+            self.assertEqual(events[0]["reason"], "foreign_customer")
+            self.assertFalse(events[0]["allowed"])
+            self.assertTrue(all(event["sql_executed"] is False for event in events))
+            client_db.assert_not_called()
+            global_db.assert_not_called()
+            model.assert_not_called()
+            reader.assert_not_called()
+
     def test_purchase_grouping_preserves_scope_and_own_account_filter(self):
         password = "sintetica-prueba-agrupacion"
         users = {"cliente_a": {"rol": "Cliente", "num_cte": 1, **password_record(password)}}
