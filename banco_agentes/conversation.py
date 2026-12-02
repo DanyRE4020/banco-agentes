@@ -257,10 +257,10 @@ class Conversation:
         self.report_focus = None
         self.reports = {}
 
-    def remember_report(self, analyses):
+    def remember_report(self, analyses, *, table_visible=True):
         if analyses:
             turn = self.report_analyses[-1].turn + 1 if self.report_analyses else 1
-            self.report_analyses.extend(replace(analysis, turn=turn) for analysis in analyses)
+            self.report_analyses.extend(replace(analysis, turn=turn, table_visible=table_visible) for analysis in analyses)
             self.report_focus = turn
 
     def belongs_to(self, identity, owner_id, conversation_id):
@@ -634,8 +634,9 @@ class Conversation:
                 await self._save(session, memory, turn, question, answer)
             fields = presentation_fields(turn)
             if self.web_bound and self.identity.profile == "Analista" and can_present_results(turn):
-                self.remember_report(snapshot(presentation_results(turn), charts,
-                                              turn.rag_citations, turn.variation, evolution=turn.evolution))
+                self.remember_report(snapshot(presentation_results(turn), charts, turn.rag_citations,
+                                              turn.variation, evolution=turn.evolution),
+                                     table_visible=bool(fields["tables"]))
             return {"question": question, "answer": answer, "charts": charts, "trace": trace.records,
                     **fields, "total_seconds": time.perf_counter() - start}
         except Exception as error:

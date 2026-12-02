@@ -1,5 +1,6 @@
 """Composición local del PDF a partir de resultados y citas verificados."""
 import io
+import json
 import math
 from html import escape
 
@@ -50,13 +51,17 @@ def period_label(analyses):
             else f"{month_text(periods[0]).capitalize()} a {month_text(periods[-1])}")
 
 
-def table_html(table):
+def table_html(table, *, anchor=""):
     columns = table["columns"]
     headings = "".join(f"<th>{escape(col['label'])}</th>" for col in columns)
-    rows = "".join("<tr>" + "".join(f"<td>{escape(str(row[col['key']]))}</td>" for col in columns) + "</tr>"
-                   for row in table["rows"])
+    header = f' id="{anchor}-inicio"' if anchor else ""
+    rows = []
+    for index, row in enumerate(table["rows"], 1):
+        last = f' id="{anchor}-fin"' if anchor and index == len(table["rows"]) else ""
+        values = "".join(f"<td>{escape(str(row[col['key']]))}</td>" for col in columns)
+        rows.append(f"<tr{last}>{values}</tr>")
     note = '<p class="caption">Vista parcial de las filas del análisis.</p>' if table.get("truncated") else ""
-    return f"<table><tr>{headings}</tr>{rows}</table>{note}"
+    return f"<table><tr{header}>{headings}</tr>{''.join(rows)}</table>{note}"
 
 
 def chart_png(fitz, chart):
@@ -128,23 +133,53 @@ def chart_png(fitz, chart):
         return page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False).tobytes("png")
 
 
+def chart_key(chart, *, include_style=True):
+    """Identifica los datos representados con independencia de los IDs del chat."""
+    series = chart.get("series")
+    data = (sorted((line["name"], list(zip(line["x"], line["y"], strict=True))) for line in series)
+            if series else [tuple(point.get(key) for key in ("label", "x", "y"))
+                            for point in chart.get("points", [])])
+    if not data:
+        return tuple(chart.get("result_ids", ()))
+    dimensions = [chart.get(key) for key in ("metric", "units", "source", "rate_mode", "x_label", "y_label")]
+    if include_style:
+        dimensions.extend((chart.get("type"), chart.get("title")))
+    return json.dumps([dimensions, data], ensure_ascii=False)
+
+
 def report_charts(analyses):
     """Conserva la gráfica del chat cuando el alcance incluye toda su evidencia."""
-    positions = {key: index for index, analysis in enumerate(analyses)
+    positions = {(analysis.turn, key): index for index, analysis in enumerate(analyses)
                  if analysis.topic == "saldos" for key in analysis.ids}
     figures = [analysis.charts for analysis in analyses]
     used = set()
     for analysis in analyses:
         for chart in analysis.shared_charts:
             ids = tuple(chart["result_ids"])
-            if ids in used or not set(ids) <= positions.keys():
+            keys = tuple((analysis.turn, key) for key in ids)
+            if keys in used or not set(keys) <= positions.keys():
                 continue
-            used.add(ids)
-            for index in {positions[key] for key in ids}:
+            used.add(keys)
+            for index in {positions[key] for key in keys}:
                 figures[index] = tuple(c for c in figures[index] if set(c["result_ids"]) - set(ids))
-            index = max(positions[key] for key in ids)
+            index = max(positions[key] for key in keys)
             figures[index] = (*figures[index], chart)
-    return figures
+    explicit = {(a.data_scope, chart_key(chart, include_style=False))
+                for a, group in zip(analyses, figures, strict=True) if a.explicit_chart for chart in group}
+    seen = set()
+    unique = []
+    for analysis, group in zip(analyses, figures, strict=True):
+        current = []
+        for chart in group:
+            data_key = (analysis.data_scope, chart_key(chart, include_style=False))
+            if data_key in explicit and not analysis.explicit_chart:
+                continue
+            key = (analysis.data_scope, chart_key(chart)) if analysis.explicit_chart else data_key
+            if key not in seen:
+                current.append(chart)
+                seen.add(key)
+        unique.append(tuple(current))
+    return unique
 
 
 def render(analyses, paragraphs):
@@ -158,6 +193,7 @@ def render(analyses, paragraphs):
              f'<p class="meta">Período del reporte · {escape(period_label(analyses))}</p>',
              "<h2>Resumen ejecutivo</h2>", f"<p>{escape(summary)}</p>", "<h2>Hallazgos</h2>"]
     visual_sections = 0
+    anchors = {}
     for i, (analysis, prose, numbers, figures) in enumerate(
             zip(analyses, findings, links, report_charts(analyses), strict=True), 1):
         citation = " · ".join(f"[{n:02d}]" for n in numbers)
@@ -166,9 +202,16 @@ def render(analyses, paragraphs):
             period += " · período o cobertura parcial"
         visual_sections += bool(figures)
         class_name = ' class="next-visual"' if figures and visual_sections == 2 else ""
-        parts.extend([f"<h3{class_name}>{escape(analysis.title)}</h3>",
-                      f'<p class="meta">{escape(period)} · {escape(citation)}</p>', f"<p>{escape(prose)}</p>"])
-        parts.extend(table_html(table) for table in analysis.tables)
+        section = f"hallazgo-{i}"
+        parts.extend([f'<h3 id="{section}"{class_name}>{escape(analysis.title)}</h3>',
+                      f'<p class="meta">{escape(period)} · {escape(citation)}</p>'])
+        if prose:
+            parts.append(f"<p>{escape(prose)}</p>")
+        for j, table in enumerate(analysis.tables, 1):
+            anchor = f"tabla-{i}-{j}" if 0 < len(table["rows"]) <= 8 else ""
+            if anchor:
+                anchors[anchor] = section
+            parts.append(table_html(table, anchor=anchor))
         for j, chart in enumerate(figures, 1):
             png = chart_png(fitz, chart)
             if png:
@@ -194,8 +237,25 @@ def render(analyses, paragraphs):
     page = fitz.paper_rect("a4")
     content = fitz.Rect(49, 49, page.width - 49, page.height - 54)
     buffer = io.BytesIO()
+    html = "".join(parts)
+
+    def bounds(*_):
+        return page, content, None
+
+    css = CSS
+    if anchors:
+        pages = {}
+
+        def position(element):
+            if element.id:
+                pages.setdefault(element.id, element.page_num)
+
+        fitz.Story(html=html, user_css=css, archive=archive).write(None, bounds, position)
+        split_sections = {section for anchor, section in anchors.items()
+                          if pages.get(f"{anchor}-inicio") != pages.get(f"{anchor}-fin")}
+        css += "".join(f"#{section} {{page-break-before: always}}" for section in sorted(split_sections))
     writer = fitz.DocumentWriter(buffer)
-    fitz.Story(html="".join(parts), user_css=CSS, archive=archive).write(writer, lambda *_: (page, content, None))
+    fitz.Story(html=html, user_css=css, archive=archive).write(writer, bounds)
     writer.close()
     with fitz.open(stream=buffer.getvalue(), filetype="pdf") as doc:
         doc.set_metadata({"title": "Reporte ejecutivo — Banco Agentes"})

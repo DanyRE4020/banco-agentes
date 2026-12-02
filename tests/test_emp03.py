@@ -12,13 +12,14 @@ from google.adk.models.llm_response import LlmResponse
 from google.genai import types
 
 from banco_agentes.auth import password_record
-from banco_agentes.executive_reports import Analysis, report_scope
+from banco_agentes.executive_reports import Analysis
 from banco_agentes.general_agents import Turn
 from banco_agentes.governance import DemoSession, REQUEST, SESSION
 from banco_agentes.plans import execute_plan, normalized_plan
 from banco_agentes.runtime import Trace
 from banco_agentes.web import create_app
 from test_graph import WorkflowModel
+from test_executive_reports import report_decision, report_part, select_from
 
 COUNT = "¿Cuántos clientes hay en el catálogo?"
 CUTS = "¿Cuál era el saldo total de CHEQUES, TDC y AHORRO al cierre de enero y de junio de 2026?"
@@ -152,9 +153,14 @@ class EmployeeBalanceTests(unittest.TestCase):
     def test_report_names_missing_calculation_series_and_chart(self):
         rates_only = Analysis(("R1",), "evolucion", "Comparación", ("2026-01", "2026-06"),
                               frozenset({"TDC"}), "Tasas", (), (), ())
-        result = report_scope("Genera un PDF con el cálculo, la serie mensual y la gráfica.", [rates_only], None)
+        requirements = (report_part(vista="tabla", tema="evolucion", calculo=True, detalle="el cálculo solicitado"),
+                        report_part(vista="grafica", mensual=True, detalle="la serie mensual"),
+                        report_part(vista="grafica", detalle="la gráfica solicitada"))
+        items, result = select_from([rates_only], *requirements)
+        self.assertFalse(items)
         for missing in ("el cálculo solicitado", "la serie mensual", "la gráfica solicitada"):
             self.assertIn(missing, result)
+
 
 
 class EmpChatTests(unittest.TestCase):
@@ -180,11 +186,8 @@ class EmpChatTests(unittest.TestCase):
     async def writer(self, request, stream=False):
         payload = json.loads(request.contents[0].parts[0].text)
         self.calls.append(payload)
-        ordered = payload["catalogo"]
-        sections = [{"analisis": item["analisis"], "ids": item["ids"],
-                     "hallazgo": "La evidencia respalda el hallazgo para el alcance consultado."} for item in ordered]
-        body = dict(accion="generar", secciones=sections, detalle="", resumen="El informe reúne los análisis solicitados.",
-                    conclusion="Los resultados describen el alcance de la consulta.")
+        ordered = (item for item in payload["catalogo"] if item["vista"]=="analisis" and item["clave"].endswith(".1"))
+        body = report_decision(*(report_part(tema=item["tema"], usar=[item["clave"]]) for item in ordered))
         yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=json.dumps(body))]))
 
     @staticmethod

@@ -12,8 +12,8 @@ from google.adk.models.llm_response import LlmResponse
 from google.genai import types
 
 from banco_agentes.auth import password_record
-from banco_agentes.executive_reports import (Analysis, Draft, ReportDecision,
-                                            requested, report_scope, verified_draft, verify_decision)
+from banco_agentes.executive_reports import (Analysis, ReportDecision, compact_report, evidence_paragraphs, report_catalog,
+                                            requested, verify_decision)
 from banco_agentes.plans import normalized_plan
 from banco_agentes.presentation import decimal_text
 from banco_agentes.semantics import CUSTOMER_BASIC_FIELDS
@@ -34,19 +34,33 @@ GROWTH = Analysis(("R2", "R3"), "evolucion", "Crecimiento", ("2026-01", "2026-06
                   frozenset({"AHORRO", "TDC"}), "El crecimiento fue 25 %.", (), (), ())
 
 
+def report_part(*, vista="analisis", tema="", usar=(), **scope):
+    return {"vista": vista, "tema": tema, "usar": list(usar), "productos": [], "cortes": [], "resultados": [],
+            "estilo": "", "calculo": False, "mensual": False, "agrupada": False,
+            "referencia": "seleccion", "detalle": "", **scope}
+
+
+def report_decision(*parts):
+    return {"partes": list(parts), "pregunta": ""}
+
+
+def select_from(analyses, *parts, focus=None):
+    return verify_decision(ReportDecision.model_validate(report_decision(*parts)), report_catalog(analyses), focus)
+
+
 class ExecutiveReportTests(unittest.TestCase):
     def test_direct_report_requests_and_singular_focus(self):
         earlier = replace(GROWTH, ids=("R0",), periods=("2026-02", "2026-03"), turn=1)
         latest = replace(GROWTH, turn=2)
         analyses = (earlier, latest)
+        selected, _ = select_from(analyses, report_part(referencia="foco"), focus=2)
+        self.assertEqual(selected, (latest,))
+        _, message = select_from(analyses, report_part(referencia="foco"))
+        for month in ("febrero", "junio"):
+            self.assertIn(month, message)
         for question in ("hazme un pdf de esta informacion", "Exporta este análisis",
                          "Por favor, dame un archivo PDF de este resultado"):
-            with self.subTest(question=question):
-                self.assertTrue(requested(question))
-                selected = report_scope(question, analyses, 2)
-                self.assertEqual(tuple(selected.choices.values()), (latest,))
-                self.assertEqual(selected.required, frozenset(selected.choices))
-                self.assertIn("¿A qué análisis", report_scope(question, analyses, None))
+            self.assertTrue(requested(question))
         for question in ("¿Qué es un PDF?", "Lee este PDF", "¿Cómo genero un PDF?"):
             self.assertFalse(requested(question))
         self.assertTrue(requested("Incluye el crecimiento y la revisión de calidad", has_analyses=True))
@@ -56,59 +70,41 @@ class ExecutiveReportTests(unittest.TestCase):
 
     def test_explicit_scope_and_missing_evidence(self):
         analyses = (replace(COUNT, turn=1), replace(BALANCES, turn=2), replace(GROWTH, turn=3))
-        examples = {
-            REQUEST: (0, 1, 2),
-            "Prepara un informe en PDF del conteo de clientes.": (0,),
-            "Elabora un reporte en PDF sobre saldos de junio de 2026.": (1,),
-            "Haz un informe en PDF del análisis R2.": (1,),
-            "Haz un informe en PDF del último análisis.": (2,),
-        }
-        for question, indices in examples.items():
-            with self.subTest(question=question):
-                scoped = report_scope(question, analyses, 3)
-                self.assertEqual(tuple(scoped.choices.values()), tuple(analyses[i] for i in indices))
-        for question in ("Genera un reporte en PDF sobre los movimientos.",
-                         "Dame un informe en PDF de saldos de junio de 2025.",
-                         "Dame un informe en PDF de saldos de AHORRO.",
-                         "Haz un informe en PDF de R1 y R99."):
-            self.assertIn("Falta evidencia verificada", report_scope(question, analyses, 3))
-        incomplete = report_scope("Haz un informe en PDF de saldos de mayo a junio de 2026.", analyses, 3)
-        self.assertIn("mayo", incomplete)
+        pieces = (report_part(vista="hecho", tema="clientes", usar=["H1.1"]),
+                  report_part(tema="saldos", cortes=["2026-06"], usar=["A2.1"]))
+        selected, _ = select_from(analyses, *pieces)
+        self.assertEqual([a.ids for a in selected], [("R1",), ("R2",)])
+        for part in (report_part(tema="movimientos", detalle="los movimientos"),
+                     report_part(tema="saldos", cortes=["2025-06"], detalle="saldos de junio de 2025"),
+                     report_part(tema="saldos", cortes=["2026-05", "2026-06"], detalle="saldos de mayo"),
+                     report_part(resultados=["R1", "R99"], detalle="el resultado R99")):
+            with self.subTest(part=part):
+                items, message = select_from(analyses, *pieces, part)
+                self.assertFalse(items)
+                self.assertIn("Falta evidencia verificada para " + part["detalle"], message)
 
-    def test_model_cannot_select_an_id_from_another_conversation_or_claim_excluded_evidence(self):
-        scope = report_scope("Haz el informe solo de TDC y excluye la revisión de calidad",
-                             (replace(BALANCES, products=frozenset({"TDC"})),), 1)
-        key = next(iter(scope.choices))
-        section = {"analisis": key, "ids": ["R2"], "hallazgo": "Se describe el saldo observado."}
-        document = {"accion":"generar", "secciones":[section], "detalle":"",
-                    "resumen":"El informe presenta el saldo.", "conclusion":"Los cortes delimitan las observaciones."}
-        for bad in (dict(section, ids=["R9"]), dict(section, analisis="A9.1"),
-                    dict(section, hallazgo="El saldo también se refiere a AHORRO."),
-                    dict(section, hallazgo="Se explica la revisión de calidad.")):
-            with self.subTest(bad=bad), self.assertRaises(ValueError):
-                verify_decision(ReportDecision.model_validate(dict(document, secciones=[bad])), scope)
-        chosen, _, _ = verify_decision(ReportDecision.model_validate(document), scope)
+    def test_model_cannot_select_an_id_from_another_conversation_or_incompatible_piece(self):
+        analyses = (replace(BALANCES, products=frozenset({"TDC"})), COUNT)
+        part = report_part(tema="saldos", productos=["TDC"], usar=["A1.1"])
+        for keys in (["A9.1"], ["A2.1"], ["A1.1", "A1.1"]):
+            with self.subTest(keys=keys), self.assertRaises(ValueError):
+                select_from(analyses, dict(part, usar=keys))
+        chosen, _ = select_from(analyses, part)
         self.assertEqual(chosen[0].products, frozenset({"TDC"}))
 
     def test_only_verified_values_and_order_enter_narrative(self):
-        draft = Draft(resumen="El análisis establece la cobertura del catálogo.",
-                      hallazgos=["La base de clientes da contexto a los saldos.",
-                                 "La revisión continúa con el saldo por producto."],
-                      conclusion="El alcance queda delimitado por las consultas seleccionadas.")
-        self.assertEqual(verified_draft(draft, (COUNT, BALANCES))[1].split(". ")[-1], "El catálogo contiene 5.000 clientes.")
-        unsupported_status = draft.model_copy(update={
-            "resumen": "El informe reúne clientes activos.",
-            "hallazgos": ["El servidor registra clientes activos.", draft.hallazgos[1]],
-            "conclusion": "Los clientes permanecen activos.",
-        })
-        summary, finding, _, closing = verified_draft(unsupported_status, (COUNT, BALANCES))
-        self.assertEqual(finding, "El catálogo contiene 5.000 clientes.")
-        self.assertNotIn("activos", summary + closing)
-        for text in ("Se analizaron 900 clientes.", "Se analizaron tres millones de clientes.",
-                     "Los saldos crecieron debido a nueva captación.",
-                     "La revisión utiliza {una fuente}.", ""):
-            with self.subTest(text=text), self.assertRaises(ValueError):
-                verified_draft(draft.model_copy(update={"hallazgos": [text, draft.hallazgos[1]]}), (COUNT, BALANCES))
+        summary, count, balance, _ = evidence_paragraphs((COUNT, BALANCES))
+        self.assertNotIn(COUNT.fact, summary)
+        self.assertIn("catálogo", summary)
+        self.assertEqual(count, COUNT.fact)
+        self.assertEqual(balance, BALANCES.fact)
+
+    def test_equivalent_facts_with_different_ids_and_wording_keep_the_first_appearance(self):
+        first = replace(COUNT, turn=1, fact_data=("total", 5000))
+        repeated = replace(first, ids=("R8",), turn=3, fact="El catálogo comprende cinco mil registros.")
+        new = replace(repeated, ids=("R9",), turn=4, fact_data=("total", 6000))
+        result = compact_report((first, repeated, new))
+        self.assertEqual([item.ids for item in result], [first.ids, new.ids])
 
     def test_saved_chart_requires_every_result_in_its_scope(self):
         grouped = {"result_ids": ["R2", "R3"]}
@@ -129,10 +125,8 @@ class ExecutiveReportTests(unittest.TestCase):
                       return_value={"status": "ok", "sql_executed": True, "rows": rows}), \
                 patch("banco_agentes.general_agents.create_model") as intermediate, \
                 patch("banco_agentes.web.executive_reports.compose", new_callable=AsyncMock) as compose:
-            compose.side_effect = lambda _, scope, trace: (
-                tuple(scope.choices.values()), ["El informe reúne el ranking autorizado.",
-                                                "Los puestos se conservan en su orden original.",
-                                                "La tabla utiliza los alias autorizados."], "")
+            compose.side_effect = lambda _, catalog, focus, trace: (
+                tuple(entry.analysis for entry in catalog.values() if entry.view == "analisis"), "")
             app = create_app(users=users, audit_path=Path(folder) / "audit.jsonl")
             with TestClient(app, base_url="http://127.0.0.1") as author, \
                     TestClient(app, base_url="http://127.0.0.1") as second, \
@@ -179,7 +173,7 @@ class ExecutiveReportTests(unittest.TestCase):
                 author.post("/api/logout").raise_for_status()
                 self.assertEqual(author.get(path).status_code, 401)
                 intermediate.assert_not_called()
-                self.assertEqual(compose.await_count, 1)
+                self.assertEqual(compose.await_count, 2)
                 self.assertNotIn("IDENTIFICADOR-PRIVADO", str(compose.await_args))
 
 
@@ -221,14 +215,24 @@ class ExecutiveReportFlowTests(unittest.TestCase):
         self.assertTrue(request.config.automatic_function_calling.disable)
         payload = json.loads(request.contents[0].parts[0].text)
         self.catalogues.append(payload)
-        chosen = list(reversed(payload["catalogo"]))
-        sections = [{"analisis":row["analisis"],"ids":row["ids"],
-                     "hallazgo":"Se describe el resultado del análisis correspondiente."} for row in chosen]
-        if payload["solicitud"] in self.overrides:
-            sections = self.overrides[payload["solicitud"]](sections)
-        body = dict(accion="generar",secciones=sections,detalle="",
-                    resumen="El informe reúne los análisis solicitados.",
-                    conclusion="Los resultados describen el alcance consultado.")
+        question = payload["solicitud"]
+        rows = list(reversed(payload["catalogo"]))
+        analyses = [row for row in rows if row["vista"] == "analisis"]
+        if question == "Exporta este análisis":
+            use = [row["clave"] for row in analyses if row["turno"] == payload["turno_en_foco"]]
+            use = self.overrides.get(question, lambda keys: keys)(use)
+            parts = [report_part(referencia="foco", usar=use)]
+        elif question == "hazme un PDF de esta gráfica":
+            parts = [report_part(vista="grafica", referencia="foco")]
+        elif question == "Incluye el crecimiento y la revisión de calidad":
+            parts = [report_part(tema=topic, usar=[r["clave"] for r in analyses if r["tema"] == topic and r["clave"].endswith(".1")],
+                                 detalle="completitud de los registros" if topic == "calidad" else "")
+                     for topic in ("calidad", "evolucion")]
+        elif question == "Haz el informe solo de TDC y excluye la revisión de calidad":
+            parts = [report_part(productos=["TDC"], usar=[r["clave"] for r in analyses if r["productos"] == ["TDC"]])]
+        else:
+            raise AssertionError(question)
+        body = report_decision(*parts)
         yield LlmResponse(content=types.Content(role="model",parts=[types.Part(text=json.dumps(body))]))
 
     def chat(self, question, cid=None):
@@ -263,7 +267,7 @@ class ExecutiveReportFlowTests(unittest.TestCase):
         self.assertEqual({s["name"] for s in graph["series"]},{"AHORRO","CHEQUES","TDC"})
         report = self.export_once("Exporta este análisis")
         self.assertEqual(len(self.catalogues),1)
-        self.assertEqual(len(self.catalogues[0]["analisis_obligatorios"]),3)
+        self.assertEqual(self.catalogues[0]["turno_en_foco"], 1)
         analyses, _ = self.renderer.call_args.args
         self.assertEqual({id for a in analyses for id in a.ids},set(graph["result_ids"]))
         selection = next(e for e in self.trace(report) if e["event"] == "report_selection")
@@ -282,14 +286,28 @@ class ExecutiveReportFlowTests(unittest.TestCase):
             self.assertIn("cfg.fact_sdos_captacoloca_m",text)
             self.assertTrue(any(page.get_images() for page in pdf))
 
-    def test_include_growth_and_quality_in_the_order_selected_by_the_redactor(self):
+    def test_a_single_grouped_chart_exports_without_tables_and_with_its_sources(self):
+        chart = self.chat(GROUPED_BALANCES_QUESTION)["charts"][0]
+        report = self.export_once("hazme un PDF de esta gráfica")
+        analyses, _ = self.renderer.call_args.args
+        analysis, = analyses
+        self.assertFalse(analysis.tables)
+        self.assertEqual(analysis.charts, (chart,))
+        self.assertEqual(analysis.ids, tuple(chart["result_ids"]))
+        with fitz.open(stream=self.download(report), filetype="pdf") as document:
+            self.assertEqual(sum(len(p.get_image_info()) for p in document), 1)
+            text = "\n".join(p.get_text() for p in document)
+            self.assertIn("Referencias", text)
+            self.assertIn("cfg.fact_sdos_captacoloca_m", text)
+
+    def test_include_growth_and_quality_in_the_original_turn_order(self):
         self.chat(GROUPED_BALANCES_QUESTION)
         self.chat(SHOWN_GROWTH)
         quality = self.chat(DETAIL_WITH_CITATION)
         self.assertTrue(any("DQ-01" in source["location"] for source in quality["sources"]))
         report = self.export_once("Incluye el crecimiento y la revisión de calidad")
         analyses, _ = self.renderer.call_args.args
-        self.assertEqual([a.topic for a in analyses],["calidad","evolucion"])
+        self.assertEqual([a.topic for a in analyses],["evolucion","calidad"])
         with fitz.open(stream=self.download(report),filetype="pdf") as pdf:
             text = "\n".join(page.get_text() for page in pdf)
             for expected in ("Crecimiento del periodo","Referencias","DQ-01","cfg.fact_sdos_captacoloca_m"):
@@ -323,8 +341,8 @@ class ExecutiveReportFlowTests(unittest.TestCase):
         self.chat("Muéstrame tres clientes con campos faltantes y su identificador")
         clarify = self.chat("Exporta este análisis")
         self.assertNotIn("report_id",clarify)
-        self.assertIn("¿A qué análisis",clarify["answer"])
-        self.writer.assert_not_called()
+        self.assertIn("¿Quieres exportar",clarify["answer"])
+        self.assertEqual(self.writer.call_count, 2)
         self.renderer.assert_not_called()
 
     def test_report_denies_foreign_conversation_and_rejects_omitted_chart_members(self):
