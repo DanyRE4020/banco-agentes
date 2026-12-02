@@ -41,7 +41,8 @@ git rev-parse HEAD
 Para una corrida remota, configura `LANGSMITH_API_KEY` y elige un nombre de dataset propio para el corte. LangSmith es opcional y las calificaciones del runner se configuran en su interfaz. [Documentación oficial de LangSmith](https://docs.langchain.com/langsmith/observability).
 
 ```powershell
-& $py -m dotenv -f .banca-local.env run -- $py scripts/evaluar_langsmith.py --base-url http://127.0.0.1:8000 --all --dataset banca-inteligente-entrega --publish --report evaluation-results-publicacion.json
+$commit = git rev-parse --short HEAD
+& $py -m dotenv -f .banca-local.env run -- $py scripts/evaluar_langsmith.py --base-url http://127.0.0.1:8000 --all --dataset "banca-inteligente-$commit" --publish --report "evaluation-results-$commit.json"
 ```
 
 Sigue el [mapeo de evaluadores](../evaluacion_langsmith/MAPEO.md) para configurar los criterios y asociar las referencias. Registra con cada corrida el hash de Git, el proveedor y modelos, el perfil, y la versión del corpus y de los datos. El CSV de 21 casos es una evaluación reproducible de este repositorio. La corrida acumulativa histórica de 50 casos y la prueba complementaria de adjuntos corresponden a sus propios cortes y trazas; sus notas no se trasladan a la entrega. No publiques trazas de documentos privados.

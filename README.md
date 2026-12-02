@@ -97,7 +97,9 @@ Con un volumen existente, PostgreSQL conserva los datos y omite el entrypoint. P
    # Ollama local
    & $py -m dotenv -f .banca-local.env run -- $py -m banco_agentes.web --provider ollama --port 8000
 
-   # Gemini por API. Ejecuta este comando en lugar del anterior si eliges Gemini.
+   # Variante Gemini. Usa esta opción en lugar de Ollama para el chat.
+   $env:BANCO_HUB_MODEL = "gemini-3.5-flash-lite"
+   $env:BANCO_SPOKES_MODEL = "gemini-3.5-flash-lite"
    & $py -m dotenv -f .banca-local.env run -- $py -m banco_agentes.web --provider gemini --port 8000
    ```
 
@@ -208,7 +210,7 @@ Los roles de datos son de solo lectura. Los modelos eligen herramientas y argume
 | «Catálogo desactualizado» en Windows | Comprueba `git ls-files --eol -- referencias`. Los tres SQL originales deben quedar con el LF indicado en `.gitattributes`. Conserva sus bytes y vuelve a clonar si el editor los convirtió. |
 | Analista entra y Cliente no devuelve cuentas | Comprueba que el usuario web está asociado al cliente sintético correcto y que `scripts/verificar_instalacion.py` autentica a `banco_cliente` en el puerto del clon. |
 | La búsqueda documental no devuelve fuentes | Verifica Ollama, el modelo `bge-m3:567m`, el volumen elegido y la salida de la ingesta. La verificación `--rag` comprueba el corpus completo de referencia. |
-| Gemini devuelve 429 o 503 | Revisa cuota o disponibilidad. Si el problema continúa, abre un chat nuevo con Ollama y ajusta la demostración a su cobertura local. |
+| Gemini devuelve 402, 429 o 503 | Comprueba acceso del proyecto al modelo, cuota y disponibilidad. Si el problema continúa, abre un chat nuevo con Ollama y ajusta la demostración a su cobertura local. |
 | Tras reiniciar no salen chats o PDF previos | Abre una sesión nueva y ejecuta los turnos de nuevo. Los archivos descargados se conservan en el equipo del usuario. |
 
 Para detener esta instancia y conservar el volumen, usa `docker compose --project-name banca-inteligente --env-file .banca-local.env down`.
