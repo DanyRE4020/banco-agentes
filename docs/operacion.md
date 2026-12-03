@@ -53,7 +53,7 @@ La instrumentación se activa de forma explícita. Instala `requirements-diagnos
 
 ```powershell
 & $py -m pip install -r requirements-diagnostics.txt
-& $py -m dotenv -f .banca-local.env run -- $py -m banco_agentes.web --provider ollama --port 8000 --langfuse
+& $py -m dotenv -f .banca-local.env run -- $py -m banco_agentes.web --provider gemini --port 8000 --langfuse
 ```
 
 Inicia sesión como Analista y pregunta por el saldo total de AHORRO al cierre de junio de 2026. La interfaz de Langfuse permite comprobar el turno, las llamadas de modelo, la ruta de Analytics y las herramientas. Usa el identificador devuelto en `diagnostics.trace_id` para correlacionar la respuesta HTTP. Los tiempos y tokens disponibles también constan en `turn-metrics.jsonl`. Algunas rutas documentales conservan solo identificadores y métricas. Identifica las mediciones ausentes o parciales antes de comparar costos o latencias.

@@ -14,17 +14,21 @@ Los saldos cubren **enero a junio de 2026** y los movimientos **febrero a junio 
 | Requisito | Uso | Descarga oficial |
 | --- | --- | --- |
 | Git | Clonar el proyecto y comprobar el commit probado. | [Git](https://git-scm.com/downloads/) |
-| Python 3.12 con `pip` y `venv` | Ejecutar el portal y las pruebas. Corte probado con Python 3.12.15. | [Python 3.12](https://www.python.org/downloads/) |
+| Python 3.12 o 3.13 con `pip` y `venv` | Ejecutar el portal y las pruebas. Probado con Python 3.12.15 y 3.13.5. En Windows basta el último instalador disponible de cualquiera de las dos versiones. | [Python](https://www.python.org/downloads/) |
 | Docker con Compose y contenedores Linux | Ejecutar PostgreSQL 17 con pgvector 0.8.7. Compose elige la imagen fijada en el repositorio. | [Docker Desktop](https://docs.docker.com/desktop/) · [Docker Compose](https://docs.docker.com/compose/) |
-| Ollama local | Generar embeddings con `bge-m3:567m`. También puede ejecutar el chat con `llama3.1:8b`. | [Ollama](https://ollama.com/download) |
+| Ollama local | Generar los embeddings del índice documental con `bge-m3:567m`. | [Ollama](https://ollama.com/download) |
 | Navegador actual | Abrir el portal en loopback. | [Firefox](https://www.mozilla.org/firefox/new/) · [Chrome](https://www.google.com/chrome/) |
-| Clave Gemini, opcional | Usar el proveedor Gemini por API. La ruta Ollama funciona sin esa clave. | [Google AI Studio](https://aistudio.google.com/apikey) |
+| **Clave propia de Gemini (obligatoria)** | El chat y la lectura de adjuntos usan Gemini por API. **Cada evaluador debe crear y usar su propia clave**; el repositorio no incluye ninguna. Se crea gratis con una cuenta de Google. | [Google AI Studio](https://aistudio.google.com/apikey) |
 
-En Windows, instala Docker Desktop con el backend WSL 2 y abre Docker y Ollama antes de los pasos siguientes. Comprueba desde PowerShell que `git --version`, `python --version`, `docker compose version` y `ollama --version` funcionan. La ruta de aceptación usa Windows x64, PowerShell y Docker Desktop con contenedores Linux.
+En Windows, instala Docker Desktop con el backend WSL 2 y abre Docker y Ollama antes de los pasos siguientes. Comprueba desde PowerShell que `git --version`, `python --version`, `docker compose version` y `ollama --version` funcionan. `python --version` debe mostrar 3.12 o 3.13. Si `python` no responde o abre Microsoft Store, usa el lanzador `py` en el paso 2: `py -3.13 -m venv .venv` (o `py -3.12`). La ruta de aceptación usa Windows x64, PowerShell y Docker Desktop con contenedores Linux.
 
 ## 2. Clonar e instalar
 
+Clona el proyecto en una carpeta con **ruta corta**, por ejemplo `C:\proyectos`. En Windows, una dependencia contiene archivos con rutas muy largas y `pip install` falla con `OSError` si la ruta de la carpeta del clon supera unos 100 caracteres (es habitual dentro de OneDrive). Si no puedes usar una ruta corta, activa las rutas largas de Windows como se indica en [Solución de problemas](#solución-de-problemas).
+
 ```powershell
+mkdir C:\proyectos -Force
+cd C:\proyectos
 git clone https://github.com/DanyRE4020/banco-agentes.git
 cd banco-agentes
 python -m venv .venv
@@ -33,6 +37,8 @@ $py = ".\.venv\Scripts\python.exe"
 & $py -m pip check
 git rev-parse HEAD
 ```
+
+Todos los comandos siguientes se ejecutan **desde la raíz del clon** (`C:\proyectos\banco-agentes`) y usan la variable `$py`. Si abres otra consola de PowerShell, entra de nuevo a esa carpeta y vuelve a definir `$py = ".\.venv\Scripts\python.exe"` antes de continuar.
 
 En macOS o Linux, la ruta del intérprete del entorno es `.venv/bin/python`. Los comandos de Python y Compose son los mismos. Para las pruebas que cubren observabilidad y evaluación, instala también `requirements-diagnostics.txt` y `requirements-evaluation.txt`.
 
@@ -70,11 +76,10 @@ Con un volumen existente, PostgreSQL conserva los datos y omite el entrypoint. P
 
 ## 4. Preparar el corpus, crear usuarios y abrir el portal
 
-1. Deja Ollama abierto. Descarga el modelo de embeddings. Si vas a usar Ollama también para el chat, descarga `llama3.1:8b`.
+1. Deja Ollama abierto y descarga el modelo de embeddings (unos 1.2 GB).
 
    ```powershell
    ollama pull bge-m3:567m
-   ollama pull llama3.1:8b
    ```
 
 2. Indexa los 12 PDF académicos incluidos. El comando comprueba sus hashes contra el manifiesto, extrae páginas y secciones y almacena los embeddings y las citas en PostgreSQL. La verificación final busca `DOC-11` por similitud vectorial.
@@ -84,26 +89,29 @@ Con un volumen existente, PostgreSQL conserva los datos y omite el entrypoint. P
    & $py -m dotenv -f .banca-local.env run -- $py scripts/verificar_instalacion.py --rag
    ```
 
-3. Crea los dos usuarios. Introduce una contraseña distinta para cada uno cuando el script la pida. El registro local guarda hashes scrypt. El rol interno `Empleado` aparece como **Analista** en la interfaz. El cliente sintético `1` existe en la instalación de referencia.
+3. Crea los dos usuarios. El script pide la contraseña dos veces y no muestra lo que escribes. Usa una contraseña distinta para cada usuario, de **12 a 128 caracteres**; si es más corta, el script la rechaza y debes ejecutarlo otra vez. El registro local guarda hashes scrypt. El rol interno `Empleado` aparece como **Analista** en la interfaz. El cliente sintético `1` existe en la instalación de referencia.
 
    ```powershell
    & $py scripts/provision_web_user.py analista Empleado
    & $py scripts/provision_web_user.py cliente Cliente --num-cte 1
    ```
 
-4. Arranca el portal con uno de los proveedores y visita [http://127.0.0.1:8000](http://127.0.0.1:8000). Para Gemini, proporciona `GOOGLE_API_KEY` mediante el entorno de esa consola o copia la plantilla [`.env.example`](.env.example) a un archivo local `.env` y complétalo allí.
+4. Configura **tu propia clave de Gemini**. Crea la clave en [Google AI Studio](https://aistudio.google.com/apikey), copia la plantilla a un archivo local `.env`, pega la clave después de `GOOGLE_API_KEY=` y guarda el archivo. El archivo `.env` está excluido de Git, así que tu clave no se sube al repositorio.
 
    ```powershell
-   # Ollama local
-   & $py -m dotenv -f .banca-local.env run -- $py -m banco_agentes.web --provider ollama --port 8000
+   Copy-Item .env.example .env
+   notepad .env
+   ```
 
-   # Variante Gemini. Usa esta opción en lugar de Ollama para el chat.
-   $env:BANCO_HUB_MODEL = "gemini-3.5-flash-lite"
-   $env:BANCO_SPOKES_MODEL = "gemini-3.5-flash-lite"
+   En macOS o Linux, usa `cp .env.example .env` y edítalo con cualquier editor de texto.
+
+5. Arranca el portal. La consola queda ocupada mientras el portal está activo; para detenerlo, pulsa `Ctrl+C` en esa consola.
+
+   ```powershell
    & $py -m dotenv -f .banca-local.env run -- $py -m banco_agentes.web --provider gemini --port 8000
    ```
 
-La interfaz permite elegir el proveedor al abrir un chat. La selección queda fija después del primer turno. Usa **Nuevo chat** para comparar proveedores. Los embeddings permanecen en Ollama aunque el chat use Gemini.
+6. Visita [http://127.0.0.1:8000](http://127.0.0.1:8000) e inicia sesión con el usuario `analista` o `cliente` y la contraseña que elegiste en el paso 3. La conversación y la lectura de adjuntos usan Gemini; los embeddings del índice documental se generan localmente con Ollama.
 
 ### Variables principales
 
@@ -113,8 +121,8 @@ La interfaz permite elegir el proveedor al abrir un chat. La selección queda fi
 | `APP_DB_HOST`, `APP_DB_PORT`, `APP_DB_NAME`, `APP_DB_USER`, `APP_DB_PASSWORD` | Conexión de lectura de Analista. El host debe ser local. |
 | `BANCO_CLIENT_DB_PASSWORD`, `BANCO_USERS_FILE` | Contraseña de `banco_cliente` y ubicación del registro local de usuarios web. |
 | `BANCO_COMPOSE_ENV_FILE` | Archivo de Compose que usa la administración de RAG para localizar la instancia del clon. |
-| `BANCO_MODEL_PROVIDER`, `GOOGLE_API_KEY`, `BANCO_HUB_MODEL`, `BANCO_SPOKES_MODEL` | Proveedor y configuración Gemini. La referencia del corte para Hub y spokes es `gemini-3.5-flash-lite`. |
-| `OLLAMA_API_BASE`, `OLLAMA_MODEL` | Endpoint local y modelo de conversación `llama3.1:8b`. |
+| `GOOGLE_API_KEY` | Clave propia de Gemini de cada evaluador. Se guarda en el `.env` local. |
+| `BANCO_MODEL_PROVIDER`, `BANCO_HUB_MODEL`, `BANCO_SPOKES_MODEL` | Proveedor `gemini` y modelos del Hub y los spokes. La referencia del corte es `gemini-3.5-flash-lite`, que también es el valor predeterminado. |
 | `BANCO_DOCUMENT_MODEL`, `BANCO_DOCUMENT_FALLBACK_MODEL` | Lector visual Gemini. Valores del corte en [documents.py](banco_agentes/documents.py). El texto de PDF digitales puede leerse localmente con PyMuPDF. |
 | `BANCO_EMBED_BASE`, `BANCO_EMBED_MODEL`, `BANCO_RAG_MODE`, `BANCO_RAG_THRESHOLD`, `BANCO_RAG_TOP_K` | Embeddings en loopback con `bge-m3:567m`. Modos vectorial, híbrido y léxico. Para reproducir la instalación usa el modo vectorial predeterminado, umbral `0.55` y `top_k=5`. |
 
@@ -168,7 +176,7 @@ Bibliotecas principales del corte: Google ADK 1.39.1, LiteLLM 1.83.14, FastAPI 0
 | --- | --- |
 | Cliente | «¿Cuáles son mis cuentas y cuál es el saldo a favor o la deuda de cada una al último corte?» Después: «Muéstrame lo anterior en una gráfica de barras». |
 | Cliente | «¿Cuánto gasté con mi tarjeta de crédito por mes de febrero a junio de 2026?» Después: «Agrúpalo por trimestre». |
-| Cliente | «¿Cuáles son los requisitos para solicitar la Tarjeta de Crédito Clásica?». Después adjunta la INE ficticia y la nómina de [fixtures](fixtures/documents/revision/) y pregunta qué documentos se reconocieron y cuáles faltan. |
+| Cliente | «¿Cuáles son los requisitos para solicitar la Tarjeta de Crédito Clásica?». Después adjunta la INE ficticia (`ine_ficticia.png`) y el CFDI de nómina (`cfdi_pago.jpg`) de [fixtures/documents/revision](fixtures/documents/revision/) y pregunta qué documentos se reconocieron y cuáles faltan. |
 | Analista | «¿Qué significa `saldo_apertura` y cuál fue su total para AHORRO en abril de 2026?». Otra consulta técnica: «¿Cómo se calcula NCLAMTS?». |
 | Analista | «Compara en una gráfica de barras agrupadas los saldos totales de CHEQUES, TDC y AHORRO por mes, de enero a junio de 2026». Después: «Hazme un PDF de esta gráfica». |
 | Analista | En el mismo chat, pregunta cuántos clientes hay en el catálogo y qué producto creció más entre enero y junio. Luego pide «Genera un reporte ejecutivo en PDF sobre mi conversación». |
@@ -205,12 +213,16 @@ Los roles de datos son de solo lectura. Los modelos eligen herramientas y argume
 
 | Síntoma | Qué comprobar |
 | --- | --- |
+| `pip install` falla con `OSError` y menciona *Long Path* | La ruta del clon es demasiado larga. Clona de nuevo en una carpeta corta como `C:\proyectos`, o activa las rutas largas desde PowerShell **como administrador** con `New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name LongPathsEnabled -Value 1 -PropertyType DWORD -Force`, reinicia la consola y repite la instalación. |
+| El portal no arranca y muestra «Falta GOOGLE_API_KEY» | Comprueba que existe el archivo `.env` en la raíz del clon y que la línea `GOOGLE_API_KEY=` contiene tu clave sin espacios ni comillas. |
+| `provision_web_user.py` responde «La longitud o confirmación de contraseña es inválida» | La contraseña debe tener de 12 a 128 caracteres y escribirse igual las dos veces. Ejecuta el comando otra vez. |
 | Compose informa que el puerto está ocupado | Verifica `POSTGRES_PORT` y `APP_DB_PORT` en la configuración de este clon. Usa un proyecto independiente para probar una base nueva. |
 | El contenedor no llega a `healthy` | Comprueba que Docker Desktop esté abierto, que pueda montar el directorio y que el volumen corresponda a este proyecto. Consulta `docker compose --project-name banca-inteligente --env-file .banca-local.env logs postgres`. |
 | «Catálogo desactualizado» en Windows | Comprueba `git ls-files --eol -- referencias`. Los tres SQL originales deben quedar con el LF indicado en `.gitattributes`. Conserva sus bytes y vuelve a clonar si el editor los convirtió. |
 | Analista entra y Cliente no devuelve cuentas | Comprueba que el usuario web está asociado al cliente sintético correcto y que `scripts/verificar_instalacion.py` autentica a `banco_cliente` en el puerto del clon. |
 | La búsqueda documental no devuelve fuentes | Verifica Ollama, el modelo `bge-m3:567m`, el volumen elegido y la salida de la ingesta. La verificación `--rag` comprueba el corpus completo de referencia. |
-| Gemini devuelve 402, 429 o 503 | Comprueba acceso del proyecto al modelo, cuota y disponibilidad. Si el problema continúa, abre un chat nuevo con Ollama y ajusta la demostración a su cobertura local. |
+| Gemini devuelve 400 o 403 | La clave es inválida o no tiene acceso al modelo. Revisa la clave en Google AI Studio, corrige `.env` y reinicia el portal. |
+| Gemini devuelve 402, 429 o 503 | Comprueba la cuota de tu clave y la disponibilidad del servicio. Espera unos minutos y repite el turno en un chat nuevo. |
 | Tras reiniciar no salen chats o PDF previos | Abre una sesión nueva y ejecuta los turnos de nuevo. Los archivos descargados se conservan en el equipo del usuario. |
 
 Para detener esta instancia y conservar el volumen, usa `docker compose --project-name banca-inteligente --env-file .banca-local.env down`.

@@ -30,8 +30,7 @@ function showModel(model) {
   $('model-provider').value = model.provider;
   $('model-help').textContent = model.locked ? `Modelo activo: ${model.label}. Abre otra conversación para cambiarlo.` :
     'El modelo quedará fijo al enviar la primera pregunta.';
-  const transfer = model.provider === 'ollama' ? 'Los adjuntos se procesan en este equipo con Ollama.' :
-    'Los adjuntos seleccionados se envían a Gemini para su lectura.';
+  const transfer = 'Los adjuntos seleccionados se envían a Gemini para su lectura.';
   $('attachment-help').textContent = `${attachmentLimits} ${transfer} Adjunta solo documentos ficticios o de prueba.`;
 }
 function updateModelControls() {

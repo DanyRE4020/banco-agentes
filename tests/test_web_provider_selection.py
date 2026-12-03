@@ -37,38 +37,44 @@ class WebProviderSelectionTests(unittest.TestCase):
     def turn(self, conversation_id, question="Turno de prueba", **extra):
         return self.http.post("/api/chat", json={"conversation_id": conversation_id, "question": question, **extra})
 
-    def test_drafts_and_two_conversations_keep_distinct_providers_after_refresh(self):
-        local, online = self.conversation(), self.conversation()
-        route = f"/api/conversations/{local}/provider"
-        draft = self.http.post(route, json={"provider": "ollama"}).json()
-        self.assertEqual(draft["label"], "Ollama · llama3.1:8b")
+    def test_portal_only_offers_gemini_and_rejects_other_providers(self):
+        catalog = self.http.get("/api/providers").json()
+        self.assertEqual(catalog["default"], "gemini")
+        self.assertEqual([item["provider"] for item in catalog["providers"]], ["gemini"])
+        cid = self.conversation()
+        route = f"/api/conversations/{cid}/provider"
+        self.assertEqual(self.http.post(route, json={"provider": "ollama"}).status_code, 422)
+        self.assertEqual(self.turn(cid, provider="ollama").status_code, 422)
+        self.assertEqual(self.calls, [])
+        draft = self.http.get(route).json()
+        self.assertEqual(draft["provider"], "gemini")
         self.assertFalse(draft["locked"])
-        self.assertEqual(self.http.get(route).json(), draft)
-        for cid, expected in [(local, "ollama"), (online, "gemini"), (local, "ollama")]:
+
+    def test_conversations_use_gemini_and_lock_after_first_turn(self):
+        first, second = self.conversation(), self.conversation()
+        route = f"/api/conversations/{first}/provider"
+        for cid in (first, second, first):
             response = self.turn(cid)
             response.raise_for_status()
-            self.assertEqual(response.json()["conversation_model"]["provider"], expected)
+            self.assertEqual(response.json()["conversation_model"]["provider"], "gemini")
             self.assertTrue(response.json()["conversation_model"]["locked"])
-        self.assertEqual(self.calls, [("Cliente", "ollama", "ollama"), ("Cliente", "gemini", "gemini"),
-                                      ("Cliente", "ollama", "ollama")])
-        self.assertEqual(self.http.post(route, json={"provider": "gemini"}).status_code, 409)
-        self.assertEqual(self.turn(local, provider="gemini").status_code, 409)
+        self.assertEqual(self.calls, [("Cliente", "gemini", "gemini")] * 3)
+        self.assertEqual(self.http.get(route).json()["locked"], True)
         self.assertEqual(TURN_PROVIDER.get(), None)
         with TestClient(self.app, base_url="http://127.0.0.1") as other:
             self.login(other, "empleado")
             self.assertEqual(other.get(route).status_code, 404)
             self.assertEqual(other.post(route, json={"provider": "gemini"}).status_code, 404)
 
-    def test_provider_failure_keeps_first_choice_for_retry(self):
+    def test_provider_failure_keeps_gemini_for_retry(self):
         cid = self.conversation()
-        failure = self.turn(cid, "Fallo de proveedor", provider="ollama")
+        failure = self.turn(cid, "Fallo de proveedor", provider="gemini")
         self.assertEqual(failure.status_code, 503)
-        self.assertIn("Ollama · llama3.1:8b", failure.json()["detail"])
         self.assertTrue(failure.json()["conversation_model"]["locked"])
         retry = self.turn(cid)
         retry.raise_for_status()
-        self.assertEqual(retry.json()["conversation_model"]["provider"], "ollama")
-        self.assertEqual(self.calls, [("Cliente", "ollama", "ollama"), ("Cliente", "ollama", "ollama")])
+        self.assertEqual(retry.json()["conversation_model"]["provider"], "gemini")
+        self.assertEqual(self.calls, [("Cliente", "gemini", "gemini"), ("Cliente", "gemini", "gemini")])
 
 
 class LocalVisionTransportTests(unittest.IsolatedAsyncioTestCase):

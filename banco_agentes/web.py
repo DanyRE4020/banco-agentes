@@ -30,7 +30,8 @@ from . import executive_reports
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = Path(__file__).with_name("web_assets")
 COOKIE = "banco_demo_session"
-Provider = Literal["gemini", "ollama"]
+# La entrega usa Gemini como único proveedor de conversación. Ollama solo genera los embeddings del RAG.
+Provider = Literal["gemini"]
 
 
 class Login(BaseModel):
@@ -125,8 +126,7 @@ def create_app(runner=run_agent, audit_path=ROOT / "verification-web.jsonl", *, 
         users = read_users(users_path())
     inference = asyncio.Semaphore(1)
     documents = document_store or DocumentStore()
-    configured_provider = (model_info or {}).get("provider")
-    default_provider = configured_provider or model_settings()[0]
+    default_provider = "gemini"
 
     def conversation_model(current, conversation_id):
         if conversation_id not in current.conversations:
@@ -163,7 +163,7 @@ def create_app(runner=run_agent, audit_path=ROOT / "verification-web.jsonl", *, 
     @app.get("/api/providers")
     async def providers(request: Request):
         authenticated(request)
-        return {"default": default_provider, "providers": [provider_metadata(p) for p in ("gemini", "ollama")]}
+        return {"default": default_provider, "providers": [provider_metadata(default_provider)]}
 
     @app.post("/api/login")
     async def login(body: Login, request: Request):
@@ -277,7 +277,7 @@ def create_app(runner=run_agent, audit_path=ROOT / "verification-web.jsonl", *, 
         with scope as observation:
             trace_id = observation.trace_id if observation is not None else uuid4().hex
             deadline_token = None
-            provider_token = TURN_PROVIDER.set(selected.provider if selected.explicit or configured_provider else None)
+            provider_token = TURN_PROVIDER.set(selected.provider)
             try:
                 async with inference:
                     if sessions.get(token) is not current or current.expires <= time.monotonic():
@@ -453,7 +453,7 @@ def main():
     import uvicorn
     parser = argparse.ArgumentParser(description="Chat local de Banco Agentes")
     parser.add_argument("--port", type=int, default=8000)
-    parser.add_argument("--provider", choices=["ollama", "gemini"], help="Proveedor de modelo. Por defecto se usa Ollama.")
+    parser.add_argument("--provider", choices=["gemini"], default="gemini", help="Proveedor de modelo: Gemini.")
     parser.add_argument("--metrics-log", type=Path, default=Path("turn-metrics.jsonl"), help="Archivo JSONL con tiempo y tokens por turno.")
     parser.add_argument("--langfuse", action="store_true", help="Activa explícitamente el diagnóstico ADK hacia Langfuse.")
     args = parser.parse_args()
